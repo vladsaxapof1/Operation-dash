@@ -305,3 +305,59 @@ def test_update_goes_on_without_cuda_library(tmp_path, monkeypatch):
     monkeypatch.setattr(updates.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", "сломалось"))
     with pytest.raises(updates.UpdateError, match="сломалось"):
         updates.sync_libraries(tmp_path)
+
+
+SECOND = "c" * 40
+
+
+def limited_github(archive: bytes = b"", feed: bool = True, compare_only: bool = False):
+    """API GitHub исчерпал лимит без токена (403, x-ratelimit-remaining: 0); github.com — лента и архивы — отвечает."""
+    api = github(archive)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        host, path = request.url.host, request.url.path
+        if host == "api.github.com":
+            if compare_only and "/compare/" not in path:
+                return api.handle_request(request)
+            return httpx.Response(403, headers={"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1795788000"},
+                                  json={"message": "API rate limit exceeded for 203.0.113.7."})
+        if host == "github.com" and path == "/owner/repo/commits/main.atom" and feed:
+            entries = "".join(
+                f"<entry><id>tag:github.com,2008:Grit::Commit/{sha}</id><updated>{date}</updated><title>{title}</title></entry>"
+                for sha, date, title in ((NEW, "2026-10-27T10:00:00Z", "Обновления по кнопке"),
+                                         (SECOND, "2026-10-27T09:00:00Z", "Доска задач: узкий экран"),
+                                         (OLD, "2026-10-26T10:00:00Z", "Старая версия")))
+            return httpx.Response(200, content=f'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">{entries}</feed>'
+                                  .encode())
+        if host == "github.com" and path == f"/owner/repo/archive/{NEW}.zip":
+            return httpx.Response(302, headers={"location": f"https://codeload.github.com/owner/repo/zip/{NEW}"})
+        if host == "codeload.github.com" and path == f"/owner/repo/zip/{NEW}":
+            return httpx.Response(200, content=archive)
+        return httpx.Response(404)
+
+    return httpx.MockTransport(handler)
+
+
+def test_rate_limited_api_falls_back_to_github_site(tmp_path, repo, monkeypatch):
+    """Лимит API GitHub без токена (60 запросов в час на адрес, в офисе — на всех) — не «репозиторий не найден»:
+    версию и список изменений берём из ленты коммитов, архив — с github.com."""
+    monkeypatch.setattr(config, "APP_DIR", install(tmp_path))
+    res = updates.check(transport=limited_github())
+    assert res["available"] and res["error"] == "" and res["latest"] == {
+        "sha": NEW, "date": "2026-10-27T10:00:00Z", "message": "Обновления по кнопке"}
+    assert res["changes"] == ["Обновления по кнопке", "Доска задач: узкий экран"]  # новые сверху, без стоящей
+    assert updates.check(transport=limited_github(compare_only=True))["changes"] == res["changes"]
+
+    # и лента недоступна — объясняем лимит и когда он кончится, а не «репозиторий не найден»
+    with pytest.raises(updates.RateLimited) as err:
+        updates.check(transport=limited_github(feed=False))
+    text = str(err.value)
+    assert "ограничил запросы" in text and "не найден" not in text and "токеном GitHub" in text
+    assert " после " in text and text == updates.last_check()["error"]
+
+    # обновление из архива: тот же архив с github.com (переадресация на codeload)
+    root = install(tmp_path / "second")
+    monkeypatch.setattr(updates, "sync_libraries", lambda r: None)
+    archive = zipball({"opsdash/kept.py": (b"new", 0o644)}, top=f"repo-{NEW}")
+    assert updates.apply(root=root, transport=limited_github(archive)) == f"версия {OLD[:7]} → {NEW[:7]}"
+    assert (root / "opsdash" / "kept.py").read_text() == "new" and updates.installed(root)["sha"] == NEW

@@ -8,6 +8,9 @@ GITHUB_TOKEN из secrets: хватит доступа «только чтени
 - папка из архива — скачиваем архив ветки и раскладываем поверх. Данные (data), пароли (secrets), настройки
   (config/settings.yaml) и библиотеки (.venv) не трогаем; файлы, которые из новой версии убрали, удаляем.
 Потом — библиотеки (uv sync) и перезапуск PULSE.
+
+API GitHub без токена отвечает не больше 60 раз в час на один адрес в интернете, а в офисе адрес один на всех.
+Кончился лимит — берём то же с github.com: последние коммиты ветки из ленты .atom, архив по ссылке /archive/.
 """
 
 from __future__ import annotations
@@ -23,12 +26,14 @@ import sys
 import zipfile
 from datetime import datetime
 from pathlib import Path
+from xml.etree import ElementTree
 
 import httpx
 
 from opsdash import config, store
 
 API = "https://api.github.com"
+WEB = "https://github.com"  # лента коммитов и архивы: в лимит API не входят
 STATE_KEY = "update_check"
 INSTALLED_FILE = "update.json"  # в data: какая версия поставлена из архива и какие файлы в ней были
 # что обновление не трогает никогда (пути от корня папки PULSE)
@@ -52,6 +57,21 @@ def _client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
     return httpx.Client(base_url=API, headers=headers, timeout=60, follow_redirects=True, transport=transport)
 
 
+class RateLimited(UpdateError):
+    """Кончился лимит запросов к API GitHub (без токена — 60 в час на адрес в интернете, общий на весь офис)."""
+
+
+def _limit_message(r: httpx.Response) -> str:
+    when = ""
+    try:
+        when = " после " + datetime.fromtimestamp(int(r.headers["x-ratelimit-reset"]), config.tz()).strftime("%H:%M")
+    except (KeyError, TypeError, ValueError, OSError):
+        pass
+    token = "" if config.get_secret("GITHUB_TOKEN") else ". С токеном GitHub в «Откуда обновлять» лимит 5000 запросов в час"
+    return (f"GitHub временно ограничил запросы с вашего адреса в интернете (без токена 60 в час на всю сеть). "
+            f"Проверка снова заработает{when}{token}")
+
+
 def _get(client: httpx.Client, path: str) -> httpx.Response:
     try:
         r = client.get(path)
@@ -59,6 +79,8 @@ def _get(client: httpx.Client, path: str) -> httpx.Response:
         raise UpdateError(f"нет связи с GitHub ({e})") from e
     if r.status_code == 401:
         raise UpdateError("GitHub не принял токен — проверьте его в настройках обновлений")
+    if r.status_code in (403, 429) and (r.headers.get("x-ratelimit-remaining") == "0" or "rate limit" in r.text.lower()):
+        raise RateLimited(_limit_message(r))
     if r.status_code in (403, 404):
         # закрытый репозиторий без токена GitHub показывает как «не найден»
         hint = "" if config.get_secret("GITHUB_TOKEN") else " Если репозиторий закрытый — укажите токен."
@@ -108,22 +130,70 @@ def _head(client: httpx.Client, opts: dict) -> dict:
     return {"sha": c["sha"], "date": c["commit"]["committer"]["date"], "message": c["commit"]["message"].split("\n")[0]}
 
 
+def _web(transport: httpx.BaseTransport | None = None) -> httpx.Client:
+    """github.com без токена: токен API сайту не нужен, а публичная лента и архивы и так открыты."""
+    return httpx.Client(headers={"User-Agent": "PULSE"}, timeout=60, follow_redirects=True, transport=transport)
+
+
+def _feed(opts: dict, transport: httpx.BaseTransport | None = None) -> list[dict]:
+    """Последние 20 коммитов ветки, новые сверху, — из ленты github.com/…/commits/<ветка>.atom (не API)."""
+    try:
+        with _web(transport) as client:
+            r = client.get(f'{WEB}/{opts["repo"]}/commits/{opts["branch"]}.atom')
+    except httpx.HTTPError as e:
+        raise UpdateError(f"нет связи с GitHub ({e})") from e
+    if r.status_code >= 400:
+        raise UpdateError(f"лента коммитов: GitHub ответил {r.status_code}")
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    try:
+        entries = ElementTree.fromstring(r.content).findall("a:entry", ns)
+    except ElementTree.ParseError as e:
+        raise UpdateError("GitHub прислал не ленту коммитов") from e
+    out = []
+    for e in entries:
+        sha = re.search(r"\b[0-9a-f]{40}\b", e.findtext("a:id", "", ns))
+        if sha:
+            out.append({"sha": sha.group(0), "date": e.findtext("a:updated", "", ns),
+                        "message": e.findtext("a:title", "", ns).strip().split("\n")[0]})
+    if not out:
+        raise UpdateError("лента коммитов пустая")
+    return out
+
+
+def _check_feed(cur: dict, opts: dict, transport: httpx.BaseTransport | None = None) -> tuple[dict, bool, list[str]]:
+    """Проверка без API: (последняя версия, есть ли новее, что изменилось — новое сверху)."""
+    feed = _feed(opts, transport)
+    shas = [c["sha"] for c in feed]
+    if cur["sha"] in shas:
+        i = shas.index(cur["sha"])
+        return feed[0], i > 0, [c["message"] for c in feed[:i]][:15]
+    return feed[0], cur["sha"] != feed[0]["sha"], []  # стоит версия старше 20 коммитов или не из этой ветки
+
+
 def check(settings: dict | None = None, transport: httpx.BaseTransport | None = None) -> dict:
     """Есть ли новая версия. Результат запоминается — его показывают настройки и боковое меню."""
     opts = _options(settings)
     cur = installed()
     try:
-        with _client(transport) as client:
-            latest = _head(client, opts)
-            available, changes = cur["sha"] != latest["sha"], []
-            if cur["sha"] and available:
-                try:
-                    cmp = _get(client, f'/repos/{opts["repo"]}/compare/{cur["sha"]}...{latest["sha"]}').json()
-                    # behind — у нас новее (не отправленные изменения в папке из git): обновлять нечего
-                    available = cmp.get("status") in ("ahead", "diverged")
-                    changes = [x["commit"]["message"].split("\n")[0] for x in cmp.get("commits", [])][-15:][::-1]
-                except UpdateError:
-                    pass  # версия не из этого репозитория — без списка изменений
+        try:
+            with _client(transport) as client:
+                latest = _head(client, opts)
+                available, changes = cur["sha"] != latest["sha"], []
+                if cur["sha"] and available:
+                    try:
+                        cmp = _get(client, f'/repos/{opts["repo"]}/compare/{cur["sha"]}...{latest["sha"]}').json()
+                        # behind — у нас новее (не отправленные изменения в папке из git): обновлять нечего
+                        available = cmp.get("status") in ("ahead", "diverged")
+                        changes = [x["commit"]["message"].split("\n")[0] for x in cmp.get("commits", [])][-15:][::-1]
+                    except RateLimited:
+                        latest, available, changes = _check_feed(cur, opts, transport)
+                    except UpdateError:
+                        pass  # версия не из этого репозитория — без списка изменений
+        except RateLimited as limited:
+            try:
+                latest, available, changes = _check_feed(cur, opts, transport)
+            except UpdateError:
+                raise limited from None
     except UpdateError as e:
         result = {**(store.get_state(STATE_KEY) or {}), "checked_at": store.utcnow(), "error": str(e)}
         store.set_state(STATE_KEY, result)
@@ -139,6 +209,18 @@ def last_check() -> dict:
 
 
 # --- установка -----------------------------------------------------------------------------
+
+def _archive(opts: dict, sha: str, transport: httpx.BaseTransport | None = None) -> bytes:
+    """Архив коммита с github.com (переадресует на codeload.github.com) — для открытого репозитория, без API."""
+    try:
+        with _web(transport) as client:
+            r = client.get(f'{WEB}/{opts["repo"]}/archive/{sha}.zip')
+    except httpx.HTTPError as e:
+        raise UpdateError(f"нет связи с GitHub ({e})") from e
+    if r.status_code >= 400:
+        raise UpdateError(f"архив версии: GitHub ответил {r.status_code}")
+    return r.content
+
 
 def _protected(rel: str) -> bool:
     return rel.startswith(KEEP_DIRS) or rel in KEEP_FILES
@@ -393,8 +475,12 @@ def apply(settings: dict | None = None, root: Path | None = None, transport: htt
         _pull(root, opts["branch"])
     else:
         with _client(transport) as client:
-            head = _head(client, opts)
-            data = _get(client, f'/repos/{opts["repo"]}/zipball/{head["sha"]}').content
+            try:
+                head = _head(client, opts)
+                data = _get(client, f'/repos/{opts["repo"]}/zipball/{head["sha"]}').content
+            except RateLimited:  # тот же архив с github.com, в обход лимита API
+                head = _feed(opts, transport)[0]
+                data = _archive(opts, head["sha"], transport)
         files = unpack(data, root)
         (config.DATA_DIR / INSTALLED_FILE).write_text(json.dumps(
             {"sha": head["sha"], "date": head["date"], "installed_at": store.utcnow(), "files": files},
