@@ -181,6 +181,11 @@ def panel_context(tab: str, settings: dict, sort: str = "recent") -> dict:
         # видеокарта NVIDIA есть, а её библиотеки нет (поставили PULSE до 2.0.44 или загрузка не удалась) — «Скачать»
         out["gpu_offer"] = (bool(out["tr_device"]) and out["tr_device"].get("why") == transcribe.NO_CUDA_LIBS
                             and settings["recordings"].get("device") != "cpu" and not transcribe.cuda_lib_dirs())
+        from opsdash import gpu_diar
+
+        # разметка спикеров на видеокарте — модуль по кнопке (видеокарта NVIDIA есть или модуль уже стоит)
+        out["diar_gpu"] = gpu_diar.offer()
+        out["diar_device"] = store.get_state("diarize_device")  # где шла последняя разметка и почему
     return out
 
 
@@ -934,6 +939,23 @@ def register(app: FastAPI, render, back) -> None:
         if missing:
             return back(request, err="Сохранено, но этих папок нет: " + "; ".join(missing))
         return back(request, "Сохранено")
+
+    @app.post("/settings/recordings/gpu-diarization")
+    def gpu_diarization(request: Request, action: str = Form("install")):
+        """Модуль разметки спикеров на видеокарте NVIDIA (gpu_diar): поставить в фоне или удалить."""
+        from opsdash import gpu_diar
+
+        to = "/settings?tab=recordings"
+        if action == "remove":
+            try:
+                gpu_diar.remove()
+            except gpu_diar.InstallError as e:
+                return back(request, err=f"Модуль не удалён: {e}", to=to)
+            return back(request, "Модуль удалён: разметка пойдёт на процессоре", to=to)
+        if not gpu_diar.start_install(config.load_settings()):
+            return back(request, err="Модуль уже устанавливается", to=to)
+        return back(request, "Устанавливаю модуль разметки на видеокарте. Это займёт несколько минут, "
+                             "PULSE можно не закрывать", to=to)
 
     # --- документы ---
 

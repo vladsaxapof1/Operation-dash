@@ -126,6 +126,8 @@ def models_dir() -> Path:
 NO_NVIDIA = "видеокарты NVIDIA не нашлось — на видеокарте расшифровка работает только с NVIDIA"
 NO_CUDA_LIBS = "видеокарта NVIDIA есть, но её библиотека cuBLAS (CUDA 12) не установлена"
 CPU_CHOSEN = "в настройках выбран процессор"
+# разметка спикеров: на видеокарте — только с модулем, который ставят кнопкой в «Записи встреч» (gpu_diar)
+GPU_DIAR_ABSENT = "модуль разметки на видеокарте не установлен"
 
 
 def _gpu_why(error: BaseException) -> str:
@@ -155,16 +157,17 @@ def _cuda_libs_missing() -> bool:
     return True
 
 
-def _note_device(device: str, why: str) -> None:
-    """Запомнить, где считает расшифровка и почему не на видеокарте; в журнал — когда это поменялось."""
+def _note_device(device: str, why: str, *, what: str = "расшифровка", key: str = "transcribe_device") -> None:
+    """Запомнить, где считает расшифровка (или разметка спикеров — key="diarize_device") и почему не на видеокарте;
+    в журнал — когда это поменялось."""
     try:
-        last = store.get_state("transcribe_device") or {}
+        last = store.get_state(key) or {}
         if (last.get("device"), last.get("why")) != (device, why):
             if device == "cuda":
-                store.log("transcribe", "расшифровка на видеокарте NVIDIA")
-            elif why and why != CPU_CHOSEN and os.name == "nt":
-                store.log("transcribe", f"расшифровка на процессоре: {why}", "warning")
-        store.set_state("transcribe_device", {"device": device, "why": why, "at": store.utcnow()})
+                store.log("transcribe", f"{what} на видеокарте NVIDIA")
+            elif why and why not in (CPU_CHOSEN, GPU_DIAR_ABSENT) and os.name == "nt":
+                store.log("transcribe", f"{what} на процессоре: {why}", "warning")
+        store.set_state(key, {"device": device, "why": why, "at": store.utcnow()})
     except Exception:  # noqa: BLE001 — подсказка в настройках не должна мешать расшифровке
         pass
 
@@ -352,26 +355,56 @@ def diarization_models() -> tuple[Path, Path]:
     return seg, emb
 
 
-def diarize(audio, settings: dict, num_speakers: int | None = None) -> list[dict]:
-    import sherpa_onnx
-
-    seg_model, emb_model = diarization_models()
-    threads = max(2, (os.cpu_count() or 4) - 2)
-    threshold = float(settings["recordings"].get("diarization_threshold") or 0.9)
-    cfg = sherpa_onnx.OfflineSpeakerDiarizationConfig(
+def diar_config(sherpa_onnx, seg_model, emb_model, *, provider: str = "cpu", threads: int = 1,
+                threshold: float = 0.9, num_speakers: int | None = None):
+    """Настройки разметки спикеров. provider "cuda" — только у сборки sherpa-onnx с CUDA (модуль gpu_diar)."""
+    return sherpa_onnx.OfflineSpeakerDiarizationConfig(
         segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
             pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(model=str(seg_model)),
-            num_threads=threads,
+            num_threads=threads, provider=provider,
         ),
-        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(emb_model), num_threads=threads),
+        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(emb_model), num_threads=threads,
+                                                              provider=provider),
         clustering=sherpa_onnx.FastClusteringConfig(num_clusters=num_speakers or -1, threshold=threshold),
         min_duration_on=0.3,
         min_duration_off=0.5,
     )
-    if not cfg.validate():
-        raise TranscribeError("Неверная конфигурация разметки спикеров")
-    sd = sherpa_onnx.OfflineSpeakerDiarization(cfg)
-    result = sd.process(audio).sort_by_start_time()
+
+
+def diarize(audio, settings: dict, num_speakers: int | None = None, progress=None) -> list[dict]:
+    """Кто когда говорит. На Windows с модулем разметки на видеокарте (gpu_diar) — на видеокарте NVIDIA; не завелась —
+    тем же модулем на процессоре. progress(0..1) — не чаще раза в 2 секунды: каждое обновление пишется в базу."""
+    from opsdash import gpu_diar
+
+    seg_model, emb_model = diarization_models()
+    threads = max(2, (os.cpu_count() or 4) - 2)
+    threshold = float(settings["recordings"].get("diarization_threshold") or 0.9)
+    sherpa_onnx, provider, why = gpu_diar.choose(settings)
+    shown = [0.0]
+
+    def report(done, total) -> int:
+        if progress and total and (time.time() - shown[0] >= 2 or done >= total):
+            shown[0] = time.time()
+            progress(min(done / total, 1.0))
+        return 0  # не ноль — прервать разметку
+
+    def run(provider: str):
+        cfg = diar_config(sherpa_onnx, seg_model, emb_model, provider=provider, threads=threads,
+                          threshold=threshold, num_speakers=num_speakers)
+        if not cfg.validate():
+            raise TranscribeError("Неверная конфигурация разметки спикеров")
+        return sherpa_onnx.OfflineSpeakerDiarization(cfg).process(audio, callback=report).sort_by_start_time()
+
+    try:
+        result = run(provider)
+    except TranscribeError:
+        raise
+    except Exception as e:  # noqa: BLE001 — видеокарта не сработала: та же сборка считает и на процессоре
+        if provider != "cuda":
+            raise
+        provider, why = "cpu", gpu_diar.explain(e)
+        result = run(provider)
+    _note_device(provider, why, what="разметка спикеров", key="diarize_device")
     return [{"start": r.start, "end": r.end, "speaker": int(r.speaker)} for r in result]
 
 
@@ -513,11 +546,15 @@ def transcribe_audio(path: Path, settings: dict, *, num_speakers: int | None = N
         if progress:
             progress(x * (0.8 if diarization else 1.0))
 
+    def p_diar(x):  # раньше полоска стояла на 80% всю разметку — похоже на зависание
+        if progress:
+            progress(0.8 + 0.2 * x)
+
     segments, words = whisper_words(audio, settings, p_whisper)
     utterances, diar_error = [], None
     if diarization and words:
         try:
-            turns = diarize(audio, settings, num_speakers)
+            turns = diarize(audio, settings, num_speakers, progress=p_diar)
             utterances = assign_speakers(words, turns)
         except Exception as e:  # noqa: BLE001 — без спикеров расшифровка всё равно полезна
             diar_error = str(e)

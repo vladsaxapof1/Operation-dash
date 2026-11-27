@@ -493,3 +493,219 @@ def test_shutdown_stops_transcription_process(tmp_path, settings_with, monkeypat
     assert result and "прервано" in result[0]
     assert records.get_meeting(mid)["status"] == "transcribing"  # при запуске PULSE вернёт её в очередь
     assert not _outbox()
+
+
+# --- разметка спикеров на видеокарте (модуль gpu_diar) -----------------------------------------------------------
+
+def _fake_sherpa(providers: list, fail_on: str | None = None):
+    """Подмена sherpa_onnx: запоминает, на чём считали; fail_on — на каком устройстве упасть, как без cuDNN."""
+    import types
+
+    class Cfg:
+        def __init__(self, **kw):
+            self.__dict__.update(kw)
+
+        def validate(self):
+            return True
+
+    class Result(list):
+        def sort_by_start_time(self):
+            return self
+
+    class Diarization:
+        def __init__(self, cfg):
+            assert cfg.segmentation.provider == cfg.embedding.provider  # обе модели на одном устройстве
+            self.provider = cfg.embedding.provider
+            providers.append(self.provider)
+
+        def process(self, audio, callback=None):
+            if self.provider == fail_on:
+                raise RuntimeError("LoadLibrary failed with error 126 when trying to load onnxruntime_providers_cuda.dll")
+            for done in range(1, 5):
+                assert callback(done, 4) == 0
+            return Result([types.SimpleNamespace(start=0.0, end=1.5, speaker=0)])
+
+    return types.SimpleNamespace(
+        OfflineSpeakerDiarizationConfig=Cfg, OfflineSpeakerSegmentationModelConfig=Cfg,
+        OfflineSpeakerSegmentationPyannoteModelConfig=Cfg, SpeakerEmbeddingExtractorConfig=Cfg,
+        FastClusteringConfig=Cfg, OfflineSpeakerDiarization=Diarization)
+
+
+def test_diarization_on_gpu_module_falls_back_to_cpu(settings_with, monkeypatch):
+    """Windows: с модулем разметка идёт на видеокарте; без модуля, с «процессором» в настройках или когда видеокарта
+    не завелась — на процессоре, причина в «Записи встреч». Полоска во время разметки идёт от 80% к 100%."""
+    import sys
+
+    import numpy as np
+
+    from opsdash import gpu_diar
+
+    providers: list = []
+    cpu_build, gpu_build = _fake_sherpa(providers), _fake_sherpa(providers)
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", cpu_build)
+    monkeypatch.setattr(transcribe, "diarization_models", lambda: (Path("seg.onnx"), Path("emb.onnx")))
+    monkeypatch.setattr(gpu_diar, "activate", lambda base=None: gpu_build)
+    settings = settings_with(recordings={"device": "auto"})
+    audio = np.zeros(transcribe.SR * 2, dtype="float32")
+    real_os = os.name
+    monkeypatch.setattr(transcribe.os, "name", "nt")
+
+    def where():
+        return store.get_state("diarize_device")
+
+    # модуля нет: процессор, в журнал не пишем — это обычное состояние, а не сбой
+    monkeypatch.setattr(gpu_diar, "ready", lambda: False)
+    assert transcribe.diarize(audio, settings) == [{"start": 0.0, "end": 1.5, "speaker": 0}]
+    assert providers == ["cpu"] and where()["device"] == "cpu" and where()["why"] == transcribe.GPU_DIAR_ABSENT
+    assert not store.row("SELECT 1 FROM log WHERE message LIKE 'разметка спикеров на процессоре%'")
+
+    monkeypatch.setattr(gpu_diar, "ready", lambda: True)
+    transcribe.diarize(audio, settings)
+    assert providers[-1] == "cuda" and where()["device"] == "cuda" and where()["why"] == ""
+    assert store.row("SELECT 1 FROM log WHERE message='разметка спикеров на видеокарте NVIDIA'")
+
+    # «Где считать: процессор» — и разметка на процессоре, модуль даже не загружаем
+    monkeypatch.setattr(gpu_diar, "activate", lambda base=None: pytest.fail("модуль не нужен"))
+    transcribe.diarize(audio, settings_with(recordings={"device": "cpu"}))
+    assert providers[-1] == "cpu" and where()["why"] == transcribe.CPU_CHOSEN
+
+    # видеокарта упала на разметке (нет cuDNN): та же сборка досчитывает на процессоре, причина простыми словами
+    monkeypatch.setattr(gpu_diar, "activate", lambda base=None: _fake_sherpa(providers, fail_on="cuda"))
+    settings = settings_with(recordings={"device": "auto"})
+    assert transcribe.diarize(audio, settings) == [{"start": 0.0, "end": 1.5, "speaker": 0}]
+    assert providers[-2:] == ["cuda", "cpu"] and where()["device"] == "cpu"
+    assert where()["why"].startswith(gpu_diar.NO_LIBS) and "error 126" in where()["why"]
+    assert store.row("SELECT 1 FROM log WHERE message LIKE 'разметка спикеров на процессоре: не загрузились%'")
+
+    # модуль не загрузился вовсе — обычная сборка
+    def broken(base=None):
+        raise gpu_diar.InstallError(f"{gpu_diar.NO_LIBS}: нет cudnn64_9.dll")
+
+    monkeypatch.setattr(gpu_diar, "activate", broken)
+    transcribe.diarize(audio, settings)
+    assert providers[-1] == "cpu" and where()["why"] == f"{gpu_diar.NO_LIBS}: нет cudnn64_9.dll"
+    monkeypatch.setattr(transcribe.os, "name", real_os)
+
+    # полоска: расшифровка — до 80%, разметка — дальше, а не стоит на 80% до конца
+    seen: list = []
+    monkeypatch.setattr(transcribe, "decode", lambda path, s: np.zeros(transcribe.SR * 3, dtype="float32"))
+    monkeypatch.setattr(transcribe, "whisper_words", lambda a, s, p=None: (
+        [{"start": 0.0, "end": 1.5, "text": "привет"}], [{"start": 0.0, "end": 1.5, "word": "привет"}]))
+    transcribe.transcribe_audio(Path("x.m4a"), settings, progress=seen.append)
+    assert any(0.8 < x < 1.0 for x in seen) and seen[-1] == 1.0
+
+
+def test_gpu_module_install_check_and_remove(tmp_path, settings_with, monkeypatch):
+    """Модуль ставится в отдельную папку, включается только после проверки на видеокарте; неудачная переустановка
+    не ломает уже стоящий модуль; удаление возвращает разметку на процессор."""
+    import subprocess
+
+    from opsdash import gpu_diar, updates
+
+    models = tmp_path / "models"
+    models.mkdir()
+    monkeypatch.setattr(gpu_diar, "folder", lambda: models / "gpu-diarization")
+    monkeypatch.setattr(updates, "find_uv", lambda: "/bin/uv")
+    monkeypatch.setattr(transcribe, "diarization_models", lambda: (tmp_path / "seg.onnx", tmp_path / "emb.onnx"))
+    monkeypatch.setattr(transcribe, "cuda_lib_dirs", lambda: [])  # дополнение cuda не встало — cuBLAS ставим сами
+    settings = settings_with(recordings={"hf_endpoint": "https://hf-mirror.com/"})
+    calls, answers = [], {"uv": (0, ""), "test": (0, "SELFTEST OK 1.2 s")}
+
+    def run(cmd, **kw):
+        calls.append((cmd, kw))
+        if cmd[1:3] == ["pip", "install"]:
+            (Path(cmd[cmd.index("--target") + 1]) / "sherpa_onnx").mkdir()
+            code, err = answers["uv"]
+            return subprocess.CompletedProcess(cmd, code, "", err)
+        code, out = answers["test"]
+        return subprocess.CompletedProcess(cmd, code, out, "")
+
+    assert gpu_diar.status() == {"state": "absent"}
+    gpu_diar.install(settings, run=run)
+    assert gpu_diar.ready() and gpu_diar.status()["state"] == "ready"
+    assert (models / "gpu-diarization" / "sherpa_onnx").is_dir() and not (models / "gpu-diarization.new").exists()
+    (uv_cmd, uv_kw), (test_cmd, _) = calls
+    assert uv_kw["cwd"] == str(models)  # не в папке PULSE: настройки проекта uv не нужны
+    assert {"--no-deps", "--no-cache", "--target"} <= set(uv_cmd)
+    assert any(a.startswith("sherpa-onnx @ https://hf-mirror.com/csukuangfj2/sherpa-onnx-wheels/resolve/main/cuda/2.0.1/"
+                            "sherpa_onnx-2.0.1+cuda12.cudnn9-cp3") for a in uv_cmd)
+    assert set(gpu_diar.NVIDIA + gpu_diar.CUBLAS) <= set(uv_cmd) and gpu_diar.download_mb() == 1730
+    assert test_cmd[1:4] == ["-m", "opsdash.gpu_diar", "selftest"] and test_cmd[4].endswith("gpu-diarization.new")
+
+    # переустановка: сборка не увидела видеокарту — модуль не меняем, стоящий остаётся рабочим
+    answers["test"] = (0, "Please compile with -DSHERPA_ONNX_ENABLE_GPU=ON. Fallback to cpu!\nSELFTEST OK 9.0 s")
+    with pytest.raises(gpu_diar.InstallError, match="сборка не увидела видеокарту"):
+        gpu_diar.install(settings, run=run)
+    assert gpu_diar.ready() and not (models / "gpu-diarization.new").exists()
+    answers["test"] = (1, "Traceback...\nRuntimeError: CUDA driver version is insufficient for CUDA runtime version")
+    with pytest.raises(gpu_diar.InstallError, match="драйвер видеокарты NVIDIA не подходит"):
+        gpu_diar.install(settings, run=run)
+    answers["uv"] = (1, "error: Failed to download `nvidia-cudnn-cu12==9.28.1.4`\n  Caused by: connection reset")
+    with pytest.raises(gpu_diar.InstallError, match="не скачалось: .*Failed to download"):
+        gpu_diar.install(settings, run=run)
+
+    # установка в фоне: ошибка — в состояние и журнал; поток пропал вместе с PULSE — «прервалась»
+    monkeypatch.setattr(gpu_diar, "install", lambda s: (_ for _ in ()).throw(gpu_diar.InstallError("не скачалось: сеть")))
+    gpu_diar.remove()
+    assert not (models / "gpu-diarization").exists() and gpu_diar.status() == {"state": "absent"}
+    assert gpu_diar.start_install(settings)
+    gpu_diar._thread.join(5)
+    assert gpu_diar.status() == {"state": "failed", "why": "не скачалось: сеть", "at": gpu_diar.status()["at"]}
+    store.set_state(gpu_diar.STATE, {"status": "installing", "at": store.utcnow()})
+    assert gpu_diar.status()["why"] == gpu_diar.INTERRUPTED
+
+    # обновили версии в коде — старая установка не включается
+    (models / "gpu-diarization").mkdir()
+    (models / "gpu-diarization" / gpu_diar.MARK).write_text('{"spec": "2.0.0 nvidia-cudnn-cu12==9.1"}')
+    store.set_state(gpu_diar.STATE, {"status": "ready"})
+    assert not gpu_diar.ready() and gpu_diar.status() == {"state": "outdated"}
+
+
+def test_gpu_module_settings_block(tmp_path, settings_with, monkeypatch):
+    """«Записи встреч» на Windows с NVIDIA: кнопка «Установить», ход установки, «Удалить модуль» и где шла разметка."""
+    from fastapi.testclient import TestClient
+
+    from opsdash import gpu_diar
+    from opsdash.web.app import app, templates
+
+    client = TestClient(app, base_url="http://localhost:8765")
+    monkeypatch.setattr(gpu_diar, "folder", lambda: tmp_path / "gpu-diarization")
+    monkeypatch.setattr(gpu_diar, "nvidia", lambda: True)
+    monkeypatch.setattr(transcribe, "cuda_lib_dirs", lambda: [Path("C:/nvidia/cublas/bin")])
+    monkeypatch.setitem(templates.env.globals, "is_mac", True)
+    assert "gpu-diarization" not in client.get("/settings?tab=recordings").text  # на Mac модуля нет
+    monkeypatch.setitem(templates.env.globals, "is_mac", False)
+
+    page = client.get("/settings?tab=recordings").text
+    assert 'action="/settings/recordings/gpu-diarization"' in page and ">Установить<" in page
+    assert "Скачается около 1,1 ГБ, перезапускать PULSE не нужно" in page and "Последняя разметка" not in page
+    store.set_state("diarize_device", {"device": "cuda", "why": "", "at": store.utcnow()})
+    assert "Последняя разметка, кто говорит (" in client.get("/settings?tab=recordings").text
+    store.set_state("diarize_device", {"device": "cpu", "why": transcribe.GPU_DIAR_ABSENT, "at": store.utcnow()})
+    assert "шла на процессоре: модуль разметки на видеокарте не установлен." in client.get("/settings?tab=recordings").text
+
+    for state, text in (("installing", "Устанавливаю модуль разметки на видеокарте"), ("ready", "Удалить модуль"),
+                        ("outdated", "Обновить модуль")):
+        monkeypatch.setattr(gpu_diar, "status", lambda s=state: {"state": s})
+        assert text in client.get("/settings?tab=recordings").text
+    monkeypatch.setattr(gpu_diar, "status", lambda: {"state": "failed", "why": gpu_diar.OLD_DRIVER})
+    page = client.get("/settings?tab=recordings").text
+    assert f"не установился: {gpu_diar.OLD_DRIVER}." in page and "Попробовать снова" in page
+
+    started = []
+    monkeypatch.setattr(gpu_diar, "start_install", lambda s: started.append(s) or len(started) == 1)
+    go = client.post("/settings/recordings/gpu-diarization", data={"action": "install"}, follow_redirects=False)
+    assert started and "Устанавливаю модуль" in unquote(go.headers["location"])
+    again = client.post("/settings/recordings/gpu-diarization", data={"action": "install"}, follow_redirects=False)
+    assert "уже устанавливается" in unquote(again.headers["location"])
+
+    def busy():
+        raise gpu_diar.InstallError(gpu_diar.BUSY)
+
+    monkeypatch.setattr(gpu_diar, "remove", busy)
+    gone = client.post("/settings/recordings/gpu-diarization", data={"action": "remove"}, follow_redirects=False)
+    assert "Модуль не удалён: файлы модуля заняты" in unquote(gone.headers["location"])
+
+    # видеокарты NVIDIA нет и модуля нет — блока нет
+    monkeypatch.setattr(gpu_diar, "nvidia", lambda: False)
+    assert "gpu-diarization" not in client.get("/settings?tab=recordings").text

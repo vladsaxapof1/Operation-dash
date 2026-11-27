@@ -30,6 +30,10 @@
     <div class="hint">Последняя расшифровка ({{ tr_device.at | local('%d.%m, %H:%M') }}) шла {{ 'на видеокарте NVIDIA' if tr_device.device == 'cuda' else 'на процессоре' }}{% if tr_device.device != 'cuda' and tr_device.why %}: {{ tr_device.why }}{% endif %}.</div>
     {% endif %}
     <label class="check"><input type="checkbox" name="diarization" {{ 'checked' if settings.recordings.diarization }}> Размечать, кто говорит (Спикер 1, 2…; имена подставит Claude)</label>
+    {% if not is_mac and diar_gpu and diar_device %}
+    {#- где шла последняя разметка спикеров и почему не на видеокарте (transcribe.diarize, модуль gpu_diar) #}
+    <div class="hint">Последняя разметка, кто говорит ({{ diar_device.at | local('%d.%m, %H:%M') }}), шла {{ 'на видеокарте NVIDIA' if diar_device.device == 'cuda' else 'на процессоре' }}{% if diar_device.device != 'cuda' and diar_device.why %}: {{ diar_device.why }}{% endif %}.</div>
+    {% endif %}
     <label>Чувствительность разметки спикеров</label><input type="number" step="0.05" min="0.5" max="1.2" name="diarization_threshold" value="{{ settings.recordings.diarization_threshold }}" style="max-width:120px">
     <div class="hint">Больше — меньше спикеров. Если один человек делится на двух — увеличьте до 1.0; если двое сливаются — уменьшите до 0.8.</div>
     <label class="check"><input type="checkbox" name="auto_process" {{ 'checked' if settings.recordings.auto_process }}> Сразу после расшифровки отдавать встречу на разбор Claude</label>
@@ -41,6 +45,27 @@
       на Windows библиотеки меняются, только когда PULSE закрыт (updates.restart → uv sync --extra cuda) #}
   <div class="alert info tr-off" style="margin-top:16px"><span>Видеокарта NVIDIA есть, но её библиотеки нет — расшифровка идёт на процессоре. PULSE скачает библиотеку (около 630 МБ) и перезапустится; дальше встречи будут расшифровываться на видеокарте, в разы быстрее.</span>
     <form class="inline" method="post" action="/updates/restart" data-confirm="Скачать библиотеку видеокарты NVIDIA (около 630 МБ) и перезапустить PULSE? Несколько минут PULSE будет недоступен; идущая расшифровка начнётся заново."><button class="btn primary">Скачать и перезапустить</button></form></div>
+  {% endif %}
+  {% if not is_mac and diar_gpu %}
+  {#- разметка спикеров на видеокарте NVIDIA: модуль ставится только по кнопке (около 1,1 ГБ) в отдельную папку,
+      без перезапуска PULSE, и включается после проверки на видеокарте (opsdash/gpu_diar.py) #}
+  <div class="alert info tr-off" style="margin-top:16px">
+    {% if diar_gpu.state == 'ready' %}
+    <span>Модуль разметки на видеокарте установлен: PULSE размечает, кто говорит, на видеокарте NVIDIA{% if settings.recordings.device == 'cpu' %}, когда в «Где считать» не выбран процессор{% endif %}.</span>
+    <form class="inline" method="post" action="/settings/recordings/gpu-diarization" data-confirm="Удалить модуль разметки на видеокарте? Разметка пойдёт на процессоре, место на диске освободится."><input type="hidden" name="action" value="remove"><button class="btn ghost">Удалить модуль</button></form>
+    {% elif diar_gpu.state == 'installing' %}
+    <span>Устанавливаю модуль разметки на видеокарте: скачиваю около {{ diar_gpu.size }} и проверяю на видеокарте. Это займёт несколько минут, PULSE можно не закрывать. Обновите страницу позже.</span>
+    {% else %}
+    {% if diar_gpu.state == 'failed' %}
+    <span>Модуль разметки на видеокарте не установился: {{ diar_gpu.why }}. Пока разметка идёт на процессоре.</span>
+    {% elif diar_gpu.state == 'outdated' %}
+    <span>Модуль разметки на видеокарте устарел после обновления PULSE. Поставьте его заново: скачается около {{ diar_gpu.size }}, перезапускать PULSE не нужно.</span>
+    {% else %}
+    <span>Разметка, кто говорит, идёт на процессоре: несколько минут на час записи. Модуль для видеокарты NVIDIA перенесёт её на видеокарту. Скачается около {{ diar_gpu.size }}, перезапускать PULSE не нужно.</span>
+    {% endif %}
+    <form class="inline" method="post" action="/settings/recordings/gpu-diarization" data-confirm="Скачать модуль разметки на видеокарте (около {{ diar_gpu.size }})? Установка идёт в фоне несколько минут."><input type="hidden" name="action" value="install"><button class="btn primary">{{ 'Попробовать снова' if diar_gpu.state == 'failed' else ('Обновить модуль' if diar_gpu.state == 'outdated' else 'Установить') }}</button></form>
+    {% endif %}
+  </div>
   {% endif %}
 </div></section>
 
