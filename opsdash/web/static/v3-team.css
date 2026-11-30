@@ -77,7 +77,39 @@ body.d3 .team-pj form { margin: 0; }
 body.d3 .team-folder { display: flex; gap: 8px; }
 body.d3 .team-folder input { width: 260px; max-width: 100%; }
 
+/* мастер «Совместная работа» (team_setup.html) */
+body.d3 .team-wz-note { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+body.d3 .tw-roles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+body.d3 .tw-roles form { margin: 0; display: flex; }
+body.d3 .tw-role { flex: 1; display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 18px 18px 20px; border-radius: 14px;
+  border: 1px solid var(--line-card); background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+body.d3 .tw-role b { font-size: 17px; font-weight: 600; }
+body.d3 .tw-role span { color: var(--muted); font-size: 14px; line-height: 1.45; }
+body.d3 .tw-role:hover { border-color: var(--line-strong); background: var(--panel-2); }
+body.d3 .tw-role.on { border-color: var(--text); }
+body.d3 .tw-role:focus-visible { outline: 2px solid var(--g-focus); outline-offset: 2px; }
+body.d3 .tw-form { display: flex; flex-direction: column; gap: 16px; margin: 0; }
+body.d3 .tw-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--text-2); max-width: 680px; }
+body.d3 .tw-steps b { color: var(--text); font-weight: 500; }
+body.d3 .tw-list { display: flex; flex-direction: column; padding: 0 16px 8px; }
+body.d3 .tw-item { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 0; border-top: 1px solid var(--line); font-size: 14px; cursor: pointer; }
+body.d3 .tw-item:first-child { border-top: 0; }
+body.d3 .tw-item .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.d3 .tw-item .small { flex: none; }
+body.d3 .tw-path { display: flex; gap: 8px; }
+body.d3 .tw-path input { flex: 1; min-width: 0; }
+body.d3 .tw-checks { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 4px; }
+body.d3 .tw-problem { display: block; margin-top: 6px; color: var(--warn-text); }
+body.d3 .tw-yn { display: flex; gap: 8px; }
+body.d3 .tw-yn form { margin: 0; }
+body.d3 .tw-codebox { flex-direction: column; align-items: stretch; gap: 8px; }
+body.d3 .tw-codebox .btn { align-self: flex-start; }
+body.d3 .tw-code { width: 100%; box-sizing: border-box; word-break: break-all; }
+body.d3 .tw-reset { margin: 0; align-self: flex-start; }
+
 @media (max-width: 640px) {
+  body.d3 .tw-roles { grid-template-columns: 1fr; }
+  body.d3 .tw-path { flex-wrap: wrap; }
   body.d3 .team-handoff, body.d3 .team-pause { padding-left: 0; }
   body.d3 .team-pause-f { grid-template-columns: 1fr; }
   body.d3 .team-row { flex-wrap: wrap; }

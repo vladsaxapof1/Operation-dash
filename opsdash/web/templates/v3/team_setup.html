@@ -1,0 +1,232 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+{% block title %}Совместная работа{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/v3-system.css?v={{ static_v }}">{% endblock %}
+{#- Мастер настройки совместной работы (opsdash.pair_setup): окно как у мастера первого запуска — шаги слева,
+    анкета справа. Две роли: «Я начинаю» (a) и «Меня пригласили» (b), у каждой свои шаги #}
+{% macro mark(ok, label, warn=False) -%}
+<span class="sy-st {{ '' if ok else ('wr' if warn else 'no') }}"><i></i><span>{{ label }}</span></span>
+{%- endmacro %}
+{% macro foot(step, next_label='Дальше', can_skip=False) -%}
+<div class="wiz-foot">
+  {% if step != 'role' %}<form method="post" action="/team/setup/go"><input type="hidden" name="step" value="{{ step }}"><button class="btn" name="action" value="back">← Назад</button></form>{% endif %}
+  <span class="grow"></span>
+  {% if can_skip %}<form method="post" action="/team/setup/go"><input type="hidden" name="step" value="{{ step }}"><button class="btn" name="action" value="next">Пропустить</button></form>{% endif %}
+  {% if next_label %}<form method="post" action="/team/setup/go"><input type="hidden" name="step" value="{{ step }}"><button class="btn primary" name="action" value="next">{{ next_label }} →</button></form>{% endif %}
+</div>
+{%- endmacro %}
+{% block body_class %} wz-only{% endblock %}
+{% block shell %}
+<main class="wz-shell">{{ self.content() }}</main>
+{% endblock %}
+{% block tabbar %}{% endblock %}
+{% block content %}
+{% set n_done = chapters | selectattr('status', 'equalto', 'done') | list | length %}
+{% set pname = (partner.name if partner else (invite.get('from') if role == 'b' else '')) or 'напарник' %}
+<section class="sy-wz team-wz" aria-labelledby="wz-title">
+  <div class="sy-wz-hd">
+    <div><div class="sy-cap">Совместная работа · {{ 'вы начинаете' if role == 'a' and st.role else ('вас пригласили' if st.role else 'настройка') }}</div>
+      <p>Анкета на 10–15 минут. У каждого свой PULSE и своя подписка Claude: общими будут только данные.</p></div>
+    <a class="sy-ib" href="/settings?tab=team" aria-label="Закрыть мастер" title="Закрыть мастер">{{ icons.icon('close') }}</a>
+  </div>
+
+  <div class="sy-wz-body">
+    <nav class="wiz-nav" aria-label="Шаги">
+      {% for c in chapters %}
+      <a href="/team/setup?step={{ c.id }}" class="wiz-step is-{{ c.status }}{{ ' active' if c.id == ch.id }}"{% if c.id == ch.id %} aria-current="step"{% endif %}>
+        <span class="wiz-n">{% if c.status == 'done' and c.id != ch.id %}{{ icons.icon('check', 12) }}{% else %}{{ c.n }}{% endif %}</span>
+        <span class="wiz-t"><span class="sy-ell">{{ c.title }}</span></span>
+      </a>
+      {% endfor %}
+      <div class="sy-prog-w"><span>Пройдено {{ n_done }} из {{ chapters | length }}</span>
+        <div class="sy-prog" aria-hidden="true"><i style="width:{{ (100 * n_done / (chapters | length)) | round(1) }}%"></i></div></div>
+    </nav>
+
+    <div class="sy-wz-pane">
+      <div><div class="sy-cap">Шаг {{ ch.n }} из {{ chapters | length }}</div>
+        <h1 id="wz-title">{{ ch.title }}</h1>
+        <p class="what">{{ ch.what }}</p></div>
+      {% if msg %}<div class="alert ok">{{ msg }}</div>{% endif %}
+      {% if err %}<div class="alert bad">{{ err }}</div>{% endif %}
+
+      {% if ch.id == 'role' %}
+      <div class="tw-roles">
+        <form method="post" action="/team/setup/role"><input type="hidden" name="role" value="a">
+          <button class="tw-role{{ ' on' if st.role == 'a' }}"><b>Я начинаю</b><span>Назовёте себя и напарника, выберете папку обмена и что общее, включите обмен и получите код приглашения для напарника</span></button></form>
+        <form method="post" action="/team/setup/role"><input type="hidden" name="role" value="b">
+          <button class="tw-role{{ ' on' if st.role == 'b' }}"><b>Меня пригласили</b><span>Обмен у напарника уже включён, его код у вас. Вставите код, выберете ту же папку обмена и получите его общие задачи</span></button></form>
+      </div>
+      <div class="sy-dashnote">Сервер не нужен: общую папку синхронизирует Syncthing прямо между вашими компьютерами. Обмен идёт, когда оба включены, а что накопилось без связи, догонит само.</div>
+
+      {% elif ch.id == 'code' %}
+      <form method="post" action="/team/setup/code" class="tw-form">
+        <div class="sy-card">
+          <div class="sy-row top"><div class="sy-lb"><label for="tw-code">Код приглашения</label><span>Начинается с «PULSE-PAIR-1:». Напарник найдёт его в своём мастере на шаге «Код для напарника»</span></div>
+            <div class="sy-ct wide"><textarea id="tw-code" name="code" rows="3" class="sy-mono" required autofocus placeholder="PULSE-PAIR-1:…"></textarea></div></div>
+          {% if invite %}<div class="sy-row"><div class="sy-lb"><b>Принят код от {{ invite.get('from') }}</b><span>Ключ PULSE {{ invite.get('key') }}{% if invite.get('folder') %} · папка обмена у него называется «{{ invite.get('folder') }}»{% endif %}</span></div></div>{% endif %}
+        </div>
+        <div class="wiz-foot"><span class="grow"></span>{% if invite %}<a class="btn" href="/team/setup?step=people">С этим кодом дальше →</a>{% endif %}<button class="btn primary">Принять код →</button></div>
+      </form>
+
+      {% elif ch.id == 'people' %}
+      <form method="post" action="/team/setup/people" class="tw-form">
+        <div class="sy-card">
+          <div class="sy-row"><div class="sy-lb"><label for="tw-me">Вы</label><span>Как вы записаны в «Людях» PULSE</span></div>
+            <div class="sy-ct"><input id="tw-me" name="me" required value="{{ me.name if me else (invite.get('to') if role == 'b' and invite.get('to') else owner_name) }}"></div></div>
+          <div class="sy-row"><div class="sy-lb"><label for="tw-partner">Напарник</label><span>Полное имя, если в «Людях» есть тёзки. Нет в «Людях» — PULSE добавит</span></div>
+            <div class="sy-ct"><input id="tw-partner" name="partner" required value="{{ partner.name if partner else (invite.get('from') if role == 'b' else '') }}" placeholder="Имя Фамилия"></div></div>
+        </div>
+        <div class="wiz-foot"><span class="grow"></span><button class="btn primary">Дальше →</button></div>
+      </form>
+
+      {% elif ch.id == 'folder' %}
+      <ol class="tw-steps">
+        <li><b>Поставьте Syncthing</b> на оба компьютера (syncthing.net) и запустите. Его страница откроется на <code>http://127.0.0.1:8384</code>.</li>
+        <li><b>Познакомьте компьютеры.</b> В Syncthing: «Действия» → «Показать ID», пришлите свой ID напарнику, его устройство добавьте через «Добавить удалённое устройство».</li>
+        {% if role == 'a' %}
+        <li><b>Создайте папку обмена</b>, например <code>~/Sync/pulse-обмен</code>, добавьте её в Syncthing («Добавить папку») и на вкладке «Совместный доступ» отметьте устройство напарника.</li>
+        {% else %}
+        <li><b>Примите папку обмена</b>{% if invite.get('folder') %} «{{ invite.get('folder') }}»{% endif %}: Syncthing предложит её сам, когда напарник ею поделится. Положите её туда, где удобно, и укажите путь ниже.</li>
+        {% endif %}
+      </ol>
+      <form method="post" action="/team/setup/folder" class="tw-form">
+        <div class="sy-card">
+          <div class="sy-row"><div class="sy-lb"><label for="tw-path">Папка обмена на этом компьютере</label><span>Отдельная папка: не папка PULSE и не папка проекта</span></div>
+            <div class="sy-ct wide tw-path"><input id="tw-path" name="path" value="{{ path }}" placeholder="~/Sync/pulse-обмен" required><button class="btn" name="action" value="check">Проверить</button></div></div>
+          {% if check %}
+          <div class="sy-row top"><div class="sy-lb"><b>Проверка</b>
+            <span class="tw-checks">{{ mark(check.exists, 'папка есть') }}{{ mark(check.writable, 'можно писать') }}{{ mark(check.syncthing, 'Syncthing её видит', warn=True) }}{% if role == 'b' %}{{ mark(check.peer is not none, 'в ней обмен напарника' ~ ((': ' ~ check.peer.get('name')) if check.peer else '')) }}{% endif %}</span>
+            {% for p in check.problems %}<span class="tw-problem">{{ p }}</span>{% endfor %}</div></div>
+          {% endif %}
+        </div>
+        <div class="wiz-foot">
+          <span class="grow"></span>
+          <button class="btn primary" name="action" value="save"{{ ' disabled' if check and not check.ok }}>Эта папка →</button>
+        </div>
+      </form>
+
+      {% elif ch.id == 'share' %}
+      <form method="post" action="/team/setup/share" class="tw-form">
+        <div class="sy-card">
+          <div class="sy-row"><div class="sy-lb"><b>Проекты</b><span>Отмеченный проект общий целиком, вместе с новыми задачами в нём</span></div></div>
+          <div class="tw-list">
+          {% for p in cand.projects %}
+            <label class="tw-item"><input type="checkbox" name="project" value="{{ p.id }}" {{ 'checked' if p.shared }}><span class="grow">{{ p.title }}</span><span class="muted small">{{ p.open_n }} {{ plural(p.open_n, 'задача', 'задачи', 'задач') }}</span></label>
+          {% else %}<p class="sy-hint">Проектов пока нет.</p>{% endfor %}
+          </div>
+          <div class="sy-row"><div class="sy-lb"><b>Задачи с напарником вне этих проектов</b><span>Где {{ pname }} исполнитель или задача для него{% if not cand.tasks %}: таких открытых задач нет{% endif %}</span></div></div>
+          {% if cand.tasks %}<div class="tw-list">
+          {% for c in cand.tasks %}
+            <label class="tw-item"><input type="checkbox" name="task" value="{{ c.id }}" {{ 'checked' if c.shared_at }}><span class="grow">{{ c.title or c.what }}</span><span class="muted small">{{ {'mine': 'ваша', 'to_me': 'вам должны', 'other': 'между коллегами'}[c.direction] }}{% if c.due %} · {{ c.due | date }}{% endif %}</span></label>
+          {% endfor %}
+          </div>{% endif %}
+        </div>
+        <div class="sy-dashnote">Остальное останется личным. Отдельную задачу можно сделать общей позже кнопкой «Сделать общей» в её окне.</div>
+        <div class="wiz-foot"><span class="grow"></span><button class="btn primary">{{ 'Сохранить и отправить' if role == 'b' else 'Дальше' }} →</button></div>
+      </form>
+
+      {% elif ch.id == 'meetings' %}
+      <form method="post" action="/team/setup/meetings" class="tw-form">
+        <div class="sy-card">
+          <div class="sy-row"><div class="sy-lb"><label for="tw-ok">Отдавать напарнику расшифровки встреч</label><span>Записи встреч с третьими людьми окажутся у него на компьютере. Включайте, если это допускают правила компании. Личные встречи не уходят никогда</span></div>
+            <div class="sy-ct end"><label class="sy-sw"><input type="checkbox" id="tw-ok" name="ok" value="1" {{ 'checked' if team_s.meetings_ok or (role == 'b' and invite.get('meetings')) }}><span></span></label></div></div>
+          <div class="sy-row"><div class="sy-lb"><label for="tw-since">Встречи начиная с</label><span>Более ранние можно отдать по одной кнопкой на встрече{% if role == 'b' and invite.get('since') %}. В коде напарника: с {{ invite.get('since') | date }}{% endif %}</span></div>
+            <div class="sy-ct"><input type="date" id="tw-since" name="since" value="{{ team_s.meetings_since or invite.get('since') or '' }}"></div></div>
+        </div>
+        <div class="wiz-foot"><span class="grow"></span><button class="btn primary">Дальше →</button></div>
+      </form>
+
+      {% elif ch.id == 'start' %}
+      {% if role == 'a' %}
+      {% set pv = preview %}
+      <div class="sy-card">
+        <div class="sy-row"><div class="sy-lb"><b>Проекты</b><span>{{ pv.projects | map(attribute='title') | join(', ') or 'общих проектов нет' }}</span></div></div>
+        <div class="sy-row"><div class="sy-lb"><b>Задачи: {{ pv.tasks }}</b><span>{{ pv.task_titles | select | join('; ') }}{% if pv.tasks > pv.task_titles | length %} и ещё {{ pv.tasks - pv.task_titles | length }}{% endif %}</span></div></div>
+        <div class="sy-row"><div class="sy-lb"><b>Записи хода: {{ pv.log }}</b><span>{% if pv.quotes_hidden %}Цитаты из личных чатов не уйдут: {{ pv.quotes_hidden }}. {% endif %}Пункты задач: {{ pv.items_n }}</span></div></div>
+        <div class="sy-row"><div class="sy-lb"><b>Встречи: {{ pv.meetings | length }}</b><span>{% for m in pv.meetings[:5] %}{{ m.started_at | local('%d.%m') }} {{ m.title }}{{ '; ' if not loop.last }}{% endfor %}{% if pv.meetings | length > 5 %} и ещё {{ pv.meetings | length - 5 }}{% endif %}{% if not pv.meetings %}не уйдёт ни одной{% endif %}</span></div></div>
+      </div>
+      <div class="sy-dashnote">Переписка, почта, черновики, документы и личные встречи не уходят никогда.</div>
+      {% else %}
+      <div class="sy-card">
+        <div class="sy-row"><div class="sy-lb"><b>Папка обмена</b><span>{{ team_s.folder }}</span></div></div>
+        <div class="sy-row"><div class="sy-lb"><b>Напарник</b><span>{{ pname }}, ключ PULSE {{ invite.get('key') }}</span></div></div>
+        {% if arrived and (arrived.tasks or arrived.projects) %}
+        <div class="sy-row"><div class="sy-lb"><b>Уже пришло</b><span>{{ arrived.projects | map(attribute='title') | join(', ') }}{% if arrived.projects %} · {% endif %}задач: {{ arrived.tasks }}, встреч: {{ arrived.meetings }}</span></div></div>
+        {% endif %}
+      </div>
+      {% endif %}
+      <div class="wiz-foot">
+        <form method="post" action="/team/setup/go"><input type="hidden" name="step" value="start"><button class="btn" name="action" value="back">← Назад</button></form>
+        <span class="grow"></span>
+        {% if status.enabled and status.last_sync %}<form method="post" action="/team/setup/go"><input type="hidden" name="step" value="start"><button class="btn" name="action" value="next">Обмен уже включён, дальше →</button></form>{% endif %}
+        <form method="post" action="/team/setup/start"><button class="btn primary">Включить обмен →</button></form>
+      </div>
+
+      {% elif ch.id == 'invite' %}
+      <div class="sy-card">
+        <div class="sy-row top"><div class="sy-lb"><b>Код для напарника</b><span>Отправьте его напарнику в мессенджере или письмом</span></div>
+          <div class="sy-ct wide tw-codebox"><textarea class="sy-mono tw-code" rows="3" readonly id="tw-invite" onclick="this.select()">{{ code }}</textarea>
+            <button type="button" class="btn sm" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('tw-invite').value); this.textContent='Скопировано'">Скопировать</button></div></div>
+      </div>
+      <ol class="tw-steps">
+        <li><b>{{ pname }} обновляет PULSE</b> до версии 2.0.67 или новее: Настройки → Обновления PULSE.</li>
+        <li><b>Принимает папку обмена в Syncthing</b> на своём компьютере.</li>
+        <li><b>Открывает мастер:</b> Настройки → Совместная работа → «Мастер настройки» → «Меня пригласили» и вставляет код.</li>
+      </ol>
+      <div class="sy-card">
+        <div class="sy-row"><div class="sy-lb"><b>Напарник</b>
+          <span>{% if status.partner and status.partner.last_seen %}{{ mark(True, 'на связи ' ~ (status.partner.last_seen | ago) ~ ', PULSE ' ~ (status.partner.version or '?')) }}{% else %}{{ mark(False, 'ещё не подключился', warn=True) }}{% endif %}</span></div>
+          <form class="sy-ct end" method="post" action="/team/setup/sync"><input type="hidden" name="step" value="invite"><button class="btn sm">Проверить</button></form></div>
+      </div>
+      {{ foot('invite') }}
+
+      {% elif ch.id == 'same' %}
+      {% if arrived.same %}
+      <div class="sy-card tw-same">
+        {% for p in arrived.same %}
+        <div class="sy-row"><div class="sy-lb"><b>{{ p.title }}</b><span>{{ 'проект: ваши задачи перейдут в общий' if p.kind == 'team.same_project' else 'задача: ваш ход и пункты перейдут в общую и уйдут напарнику' }}</span></div>
+          <div class="sy-ct end tw-yn">
+            <form method="post" action="/proposals/{{ p.id }}/approve"><button class="btn sm primary">Связать</button></form>
+            <form method="post" action="/proposals/{{ p.id }}/reject"><button class="btn sm ghost">Это разное</button></form></div></div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="sy-dashnote">Похожих на ваши задач и проектов не пришло: дублей нет.</div>
+      {% endif %}
+      {{ foot('same') }}
+
+      {% elif ch.id == 'folders' %}
+      <ol class="tw-steps">
+        <li><b>Папка проекта в Syncthing.</b> Для каждого общего проекта: «Добавить папку» → папка проекта → «Совместный доступ» → устройство напарника. Напарник примет её туда, где ему удобно.</li>
+        <li><b>Связать здесь.</b> Укажите, где папка проекта лежит у вас. PULSE положит в неё метку, и у напарника папка найдётся сама, если она внутри папок «Офиса».</li>
+      </ol>
+      <div class="sy-card">
+        {% for p in projects %}
+        <div class="sy-row top"><div class="sy-lb"><b>{{ p.title }}</b><span>{% if p.folder %}{{ mark(True, p.folder) }}{% else %}{{ mark(False, 'папка не связана', warn=True) }}{% endif %}</span></div>
+          <form class="sy-ct wide tw-path" method="post" action="/team/setup/folders"><input type="hidden" name="pid" value="{{ p.id }}"><input name="path" value="{{ p.folder or '' }}" placeholder="~/Проекты/Склад" aria-label="Папка проекта «{{ p.title }}»"><button class="btn sm">{{ 'Изменить' if p.folder else 'Связать' }}</button></form></div>
+        {% else %}<div class="sy-row"><div class="sy-lb"><b>Общих проектов нет</b><span>Шаг можно пропустить</span></div></div>{% endfor %}
+      </div>
+      {{ foot('folders', can_skip=True) }}
+
+      {% elif ch.id == 'done' %}
+      <div class="sy-card">
+        <div class="sy-row"><div class="sy-lb"><b>Обмен</b><span>{{ mark(status.enabled, ('раз в минуту через ' ~ status.folder) if status.enabled else 'выключен', warn=True) }}</span></div></div>
+        <div class="sy-row"><div class="sy-lb"><b>Напарник</b><span>{% if status.partner and status.partner.last_seen %}{{ mark(True, (status.partner.name) ~ ', на связи ' ~ (status.partner.last_seen | ago)) }}{% else %}{{ mark(False, 'ещё не подключился: обмен догонит, когда он включит свой', warn=True) }}{% endif %}</span></div></div>
+        <div class="sy-row"><div class="sy-lb"><b>Общие задачи</b><span>{{ status.shared_tasks }}</span></div></div>
+        {% for p in projects %}<div class="sy-row"><div class="sy-lb"><b>{{ p.title }}</b><span>{{ mark(p.folder, p.folder or 'папка не связана', warn=True) }}</span></div></div>{% endfor %}
+      </div>
+      <div class="sy-dashnote">Как работать дальше: агент занимает общую задачу (<code>claim</code>), уходя, ставит паузу (<code>pause</code>), а напарник жмёт «Продолжить у себя». Подробно: Справка → «Совместная работа».</div>
+      <div class="wiz-foot">
+        <form method="post" action="/team/setup/go"><input type="hidden" name="step" value="done"><button class="btn" name="action" value="back">← Назад</button></form>
+        <span class="grow"></span>
+        <form method="post" action="/team/setup/finish"><button class="btn primary">Готово</button></form>
+      </div>
+      {% endif %}
+
+      {% if ch.id != 'role' %}
+      <form class="tw-reset" method="post" action="/team/setup/reset" data-confirm="Начать мастер заново? Уже включённый обмен и общие задачи останутся."><button class="linkish muted small">Начать заново или сменить роль</button></form>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}

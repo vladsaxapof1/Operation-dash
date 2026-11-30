@@ -509,6 +509,13 @@ def _same_task(cid: int) -> None:
 
     for x in same_candidates(cid, limit=1):
         c = store.row("SELECT * FROM commitments WHERE id=?", (cid,))
+        # на одну свою задачу — одно предложение: с самой похожей из пришедших
+        old = [p for p in store.rows("SELECT id, payload FROM proposals WHERE kind='team.same' AND status='pending'")
+               if (store.loads(p["payload"], {}) or {}).get("commitment_id") == x["id"]]
+        if old and max((store.loads(p["payload"], {}) or {}).get("similarity", 0) for p in old) >= x["similarity"]:
+            continue
+        for p in old:
+            proposals.reject(p["id"], note="нашлась более похожая задача напарника")
         proposals.propose_team_same(local_id=x["id"], remote_id=cid, similarity=x["similarity"],
                                     title=f"Похоже, это одна задача: ваша «{records.headline(x)}» и «{records.headline(c)}» "
                                           f"от напарника")

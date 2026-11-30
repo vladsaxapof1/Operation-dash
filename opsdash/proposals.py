@@ -830,6 +830,10 @@ def execute(p: dict) -> dict:
         return {"commitment_id": pl["commitment_id"]}
     if kind == "team.same":
         records.merge_commitments(pl["commitment_id"], pl["into"], note="та же задача, что у напарника")
+        for other in store.rows("SELECT id, payload FROM proposals WHERE kind='team.same' AND status='pending' "
+                                "AND id<>?", (p["id"],)):  # своя задача уже связана — остальные варианты отпали
+            if (store.loads(other["payload"], {}) or {}).get("commitment_id") == pl["commitment_id"]:
+                reject(other["id"], note="задача уже связана")
         return {"commitment_id": pl["into"]}
     if kind == "team.same_project":
         from opsdash import pair

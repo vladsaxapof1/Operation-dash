@@ -24,6 +24,7 @@ from urllib.parse import quote, urlparse
 import markdown as md
 from markupsafe import Markup
 from markdown.extensions.toc import slugify_unicode
+from jinja2 import TemplateNotFound
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -32,7 +33,7 @@ from starlette.concurrency import run_in_threadpool
 
 from opsdash import __version__, briefs, config, digests, filepaths, overview, priorities, proposals, records, store, worklog
 from opsdash import day as day_mod
-from opsdash.web import agent_views, alert_views, decisions_views, memory_views, settings_views, skills_views, team_views, welcome_views
+from opsdash.web import agent_views, alert_views, decisions_views, memory_views, settings_views, skills_views, team_setup, team_views, welcome_views
 
 HERE = Path(__file__).parent
 app = FastAPI(title="PULSE", docs_url=None, redoc_url=None, openapi_url=None)
@@ -322,7 +323,13 @@ def render(request: Request, name: str, **ctx) -> HTMLResponse:
                        else "auto" if ctx["theme"] == "system" else "dark")
     motion = (settings.get("web") or {}).get("motion") or ""
     ctx["motion"] = motion if motion in MOTIONS else ""  # пусто — не выбирали: решает «уменьшить движение» в системе
-    return ui(settings=settings).TemplateResponse(request, name, ctx)
+    env = ui(settings=settings)
+    if env is templates:  # страницы только нового дизайна (мастер «Совместная работа») — в нём и у классики
+        try:
+            templates.get_template(name)
+        except TemplateNotFound:
+            env, ctx["design"] = templates_v3, "v3"
+    return env.TemplateResponse(request, name, ctx)
 
 
 @app.get("/api/notices")
@@ -2832,6 +2839,7 @@ decisions_views.register(app, render, back)
 memory_views.register(app, render, back)
 agent_views.register(app, render, ui, back)
 team_views.register(app, render, templates, back)  # напарник: кнопки, Сводка, «Офис», настройки
+team_setup.register(app, render, back)  # мастер «Совместная работа»: анкета для обоих напарников
 alert_views.register(app, templates, back)
 
 
