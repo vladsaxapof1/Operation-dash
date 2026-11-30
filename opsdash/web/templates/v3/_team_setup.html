@@ -140,11 +140,13 @@
       {% elif ch.id == 'start' %}
       {% if role == 'a' %}
       {% set pv = preview %}
+      {% set queued = pv.projects or pv.tasks or pv.log or pv.meetings %}
+      {% if status and status.last_sync %}<div class="sy-dashnote">Обмен уже включён, последний обмен {{ status.last_sync | ago }}. Общее уже лежит в папке обмена: {{ pname }} получит его, когда подключится.{% if queued %} Ниже отдельно то, что уйдёт при следующем обмене.{% endif %}</div>{% endif %}
       <div class="sy-card">
-        <div class="sy-row"><div class="sy-lb"><b>Проекты</b><span>{{ pv.projects | map(attribute='title') | join(', ') or 'общих проектов нет' }}</span></div></div>
-        <div class="sy-row"><div class="sy-lb"><b>Задачи: {{ pv.tasks }}</b><span>{{ pv.task_titles | select | join('; ') }}{% if pv.tasks > pv.task_titles | length %} и ещё {{ pv.tasks - pv.task_titles | length }}{% endif %}</span></div></div>
-        <div class="sy-row"><div class="sy-lb"><b>Записи хода: {{ pv.log }}</b><span>{% if pv.quotes_hidden %}Цитаты из личных чатов не уйдут: {{ pv.quotes_hidden }}. {% endif %}Пункты задач: {{ pv.items_n }}</span></div></div>
-        <div class="sy-row"><div class="sy-lb"><b>Встречи: {{ pv.meetings | length }}</b><span>{% for m in pv.meetings[:5] %}{{ m.started_at | local('%d.%m') }} {{ m.title }}{{ '; ' if not loop.last }}{% endfor %}{% if pv.meetings | length > 5 %} и ещё {{ pv.meetings | length - 5 }}{% endif %}{% if not pv.meetings %}не уйдёт ни одной{% endif %}</span></div></div>
+        <div class="sy-row"><div class="sy-lb"><b>Общие проекты: {{ pv.all_projects | length }}</b><span>{% for p in pv.all_projects[:8] %}{{ p.title }}{{ ', ' if not loop.last }}{% endfor %}{% if pv.all_projects | length > 8 %} и ещё {{ pv.all_projects | length - 8 }}{% endif %}{% if not pv.all_projects %}пока нет: отметьте их на шаге «Что общее»{% endif %}{% if pv.projects and status and status.last_sync %}. Новых к отправке: {{ pv.projects | length }}{% endif %}</span></div></div>
+        <div class="sy-row"><div class="sy-lb"><b>Общие задачи: {{ pv.tasks_total }}</b><span>{% if pv.tasks %}{% if status and status.last_sync %}К отправке {{ pv.tasks }}: {% endif %}{{ pv.task_titles | select | join('; ') }}{% if pv.tasks > pv.task_titles | length %} и ещё {{ pv.tasks - pv.task_titles | length }}{% endif %}{% elif pv.tasks_total %}все уже в папке обмена{% else %}пока нет{% endif %}</span></div></div>
+        <div class="sy-row"><div class="sy-lb"><b>Записи хода{% if pv.log %} к отправке: {{ pv.log }}{% endif %}</b><span>{% if pv.log %}{% if pv.quotes_hidden %}Цитаты из личных чатов не уйдут: {{ pv.quotes_hidden }}. {% endif %}Пункты задач: {{ pv.items_n }}{% else %}всё уже в папке обмена; цитаты из личных чатов вырезаны{% endif %}</span></div></div>
+        <div class="sy-row"><div class="sy-lb"><b>Общие встречи: {{ pv.meetings_total }}</b><span>{% if pv.meetings %}К отправке: {% for m in pv.meetings[:5] %}{{ m.started_at | local('%d.%m') }} {{ m.title }}{{ '; ' if not loop.last }}{% endfor %}{% if pv.meetings | length > 5 %} и ещё {{ pv.meetings | length - 5 }}{% endif %}{% elif pv.meetings_total %}все уже в папке обмена{% else %}ни одной: проверьте шаг «Встречи»{% endif %}</span></div></div>
       </div>
       <div class="sy-dashnote">Переписка, почта, черновики, документы и личные встречи не уходят никогда.</div>
       {% else %}
@@ -159,8 +161,11 @@
       <div class="wiz-foot">
         <form method="post" action="/team/setup/go"><input type="hidden" name="step" value="start"><button class="btn" name="action" value="back">← Назад</button></form>
         <span class="grow"></span>
-        {% if status.enabled and status.last_sync %}<form method="post" action="/team/setup/go"><input type="hidden" name="step" value="start"><button class="btn" name="action" value="next">Обмен уже включён, дальше →</button></form>{% endif %}
+        {% if status.enabled and status.last_sync %}
+        <form method="post" action="/team/setup/go"><input type="hidden" name="step" value="start"><button class="btn primary" name="action" value="next">Дальше →</button></form>
+        {% else %}
         <form method="post" action="/team/setup/start"><button class="btn primary">Включить обмен →</button></form>
+        {% endif %}
       </div>
 
       {% elif ch.id == 'invite' %}
@@ -225,7 +230,7 @@
       {% endif %}
 
       {% if ch.id != 'role' %}
-      <form class="tw-reset" method="post" action="/team/setup/reset" data-confirm="Начать мастер заново? Уже включённый обмен и общие задачи останутся."><button class="linkish muted small">Начать заново или сменить роль</button></form>
+      <form class="tw-reset" method="post" action="/team/setup/reset" data-wz-confirm="Начать мастер заново? Уже включённый обмен и общие задачи останутся."><button class="linkish muted small">Начать заново или сменить роль</button></form>
       {% endif %}
     </div>
   </div>

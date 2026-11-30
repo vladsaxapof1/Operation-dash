@@ -219,6 +219,35 @@
     </form>
   </details>
   {% endif %}
+  {% if tm.files_on %}
+  {#- файлы задачи в общей папке обмена (opsdash.pair_files): у напарника они появляются сами через Syncthing #}
+  <div class="team-files">
+    <div class="team-files-h"><b>Файлы задачи</b>
+      <span class="muted small">{% if tm.files %}{{ tm.files | length }} в общей папке · изменены {{ tm.files_last }}{% else %}пока нет: добавьте, и они придут напарнику через общую папку{% endif %}</span>
+      {% if tm.files_dir %}<form class="inline" method="post" action="/team/files/{{ c.id }}/reveal"><input type="hidden" name="rel" value=""><button class="linkish small">Показать папку</button></form>{% endif %}</div>
+    {% for f in tm.files[:15] %}
+    <div class="team-file{{ ' conflict' if f.conflict }}"><span class="grow" title="{{ f.rel }}{% if f.source %} · исходник: {{ f.source }}{% endif %}">{{ f.rel }}</span>
+      <span class="muted small">{% if f.conflict %}правили одновременно · {% endif %}{{ f.size_h }} · {{ f.when }}</span>
+      <form class="inline" method="post" action="/team/files/{{ c.id }}/reveal"><input type="hidden" name="rel" value="{{ f.rel }}"><button class="linkish small">Показать</button></form></div>
+    {% endfor %}
+    {% if tm.files | length > 15 %}<div class="muted small">и ещё {{ tm.files | length - 15 }}: «Показать папку»</div>{% endif %}
+    <div class="team-files-acts">
+      <form class="inline" method="post" action="/team/files/{{ c.id }}/upload" enctype="multipart/form-data">
+        <label class="btn sm">Добавить файлы<input type="file" name="files" multiple hidden onchange="this.form.submit()"></label></form>
+      {% if tm.files_sources %}<form class="inline" method="post" action="/team/files/{{ c.id }}/refresh"><button class="btn sm" title="Залить заново файлы, которые изменились там, откуда их взяли">Обновить из исходников</button></form>{% endif %}
+      <details class="team-path" data-load="/team/files/{{ c.id }}/suggest">
+        <summary>Подобрать файлы</summary>
+        <form method="post" action="/team/files/{{ c.id }}/path" class="team-path-f">
+          <span class="muted small">PULSE предлагает файлы из сессий агентов по задаче, похожих сессий и хода задачи. Снимите лишнее, допишите своё</span>
+          <div class="team-picks-box" data-load-into><p class="muted small">Ищу файлы…</p></div>
+          <textarea name="path" rows="2" placeholder="Ещё пути к файлам или папкам, по одному в строке" aria-label="Пути к файлам задачи"></textarea>
+          <button class="btn sm primary">Залить отмеченные</button>
+          <span class="muted small">PULSE запомнит, откуда взял: потом «Обновить из исходников» одной кнопкой</span>
+        </form>
+      </details>
+    </div>
+  </div>
+  {% endif %}
   {% if tm.partner_task %}
   <details class="team-pause">
     <summary>Предложить изменение</summary>

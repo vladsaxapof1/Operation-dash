@@ -1,5 +1,7 @@
 """Мастер «Совместная работа» (opsdash.pair_setup, /team/setup): код приглашения, папка обмена, что общее, шаги."""
 
+import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -114,3 +116,58 @@ def test_wizard_second_role_rejects_wrong_folder(client, tmp_path):
     r = client.post("/team/setup/folder", data={"path": str(empty), "action": "save"}, follow_redirects=False)
     assert "wizard=folder" in r.headers["location"], "без обмена напарника в папке дальше не пускает"
     assert "Обмена напарника в этой папке пока нет" in client.get(r.headers["location"]).text
+
+
+def test_start_step_counts_already_sent(client, tmp_path):
+    """Обмен уже идёт: шаг «Проверка и запуск» показывает все общие проекты и задачи, а не только неотправленное."""
+    folder = tmp_path / "обмен"
+    folder.mkdir()
+    team.set_role("Анна Ветрова", "me")
+    team.set_role("Олег Петров", "partner")
+    pid = store.execute("INSERT INTO projects(title, status, created) VALUES('Склад', 'active', ?)", (store.utcnow(),))
+    pair.share_project(pid)
+    records.add_commitment(direction="to_me", who="Олег Петров", what="Схемы склада", project_id=pid)
+    pair.enable(folder=str(folder))
+    pair.sync()
+    pv = pair.preview()
+    assert pv["projects"] == [] and pv["tasks"] == 0, "новых к отправке нет"
+    assert [p["title"] for p in pv["all_projects"]] == ["Склад"] and pv["tasks_total"] == 1
+    pair_setup.set_role("a")
+    page = client.get("/settings?tab=team&wizard=start").text
+    assert "Общие проекты: 1" in page and "Склад" in page and "все уже в папке обмена" in page
+    assert "общих проектов нет" not in page and "Включить обмен" not in page
+
+
+def test_suggest_files_from_agent_session(client, tmp_path):
+    """«Подобрать файлы»: что агент по задаче создал и изменил — отмечено; код — без отметки; служебное — нет."""
+    from opsdash import pair_files
+
+    folder = tmp_path / "обмен"
+    folder.mkdir()
+    work = tmp_path / "Компания" / "KPI"
+    work.mkdir(parents=True)
+    for name in ("KPI декабрь.xlsx", "calc.py", "INDEX.md"):
+        (work / name).write_text("x", encoding="utf-8")
+    team.set_role("Анна Ветрова", "me")
+    team.set_role("Олег Петров", "partner")
+    pair.enable(folder=str(folder))
+    cid = records.add_commitment(direction="mine", whom="Олег Петров", what="KPI пролонгации на декабрь")
+    pair.share_task(cid)
+    store.execute("INSERT INTO agent_sessions(id, cwd, title, files_written, started, last) VALUES(?,?,?,?,?,?)",
+                  ("s1", str(work), "KPI декабрь", json.dumps([str(work / "calc.py"), str(work / "INDEX.md")]),
+                   "2026-11-29T10:00:00+00:00", "2026-11-29T11:00:00+00:00"))
+    store.execute("INSERT INTO task_agents(commitment_id, session_id, created) VALUES(?,?,?)", (cid, "s1", store.utcnow()))
+    import os
+    t = datetime(2026, 11, 29, 10, 30, tzinfo=timezone.utc).timestamp()
+    os.utime(work / "KPI декабрь.xlsx", (t, t))  # результат скрипта: изменён во время сессии
+    items = {i["name"]: i for i in pair_files.suggest(cid)}
+    assert items["KPI декабрь.xlsx"]["on"] and not items["calc.py"]["on"]
+    assert "INDEX.md" not in items, "карта папки — не файл задачи"
+    html = client.get(f"/team/files/{cid}/suggest").text
+    assert "KPI декабрь.xlsx" in html and "checked" in html
+    r = client.post(f"/team/files/{cid}/path", data={"pick": [str(work / "KPI декабрь.xlsx")]}, follow_redirects=False)
+    assert f"task={cid}" in r.headers["location"], "после заливки снова открыто окно задачи"
+    c = store.row("SELECT * FROM commitments WHERE id=?", (cid,))
+    assert [f["rel"] for f in pair_files.list_files(c)] == ["KPI декабрь.xlsx"]
+    assert pair_files.suggest(cid) and "KPI декабрь.xlsx" not in {i["name"] for i in pair_files.suggest(cid)}, \
+        "залитое больше не предлагается"

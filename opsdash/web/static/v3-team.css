@@ -34,6 +34,31 @@ body.d3 .team-suggest { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10
 body.d3 .team-due { display: flex; gap: 8px; }
 body.d3 .team-due input { height: 30px; }
 
+/* файлы задачи в общей папке */
+body.d3 .team-files { flex: 1 0 100%; display: flex; flex-direction: column; gap: 6px; margin-top: 2px; padding: 10px 0 0 44px;
+  border-top: 1px solid var(--line); font-size: 13px; }
+body.d3 .team-files-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+body.d3 .team-files-h b { font-weight: 500; font-size: 14px; }
+body.d3 .team-files-h form { margin-left: auto; }
+body.d3 .team-file { display: flex; align-items: center; gap: 10px; min-width: 0; }
+body.d3 .team-file .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.d3 .team-file .small { flex: none; }
+body.d3 .team-file.conflict .grow { color: var(--warn-text); }
+body.d3 .team-files-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+body.d3 .team-files-acts label.btn { cursor: pointer; }
+body.d3 .team-path > summary { cursor: pointer; color: var(--muted); }
+body.d3 .team-path > summary:hover { color: var(--text); }
+body.d3 .team-path-f { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; width: 100%; }
+body.d3 .team-path-f textarea { flex: 1 1 100%; box-sizing: border-box; }
+body.d3 .team-path-f > .muted, body.d3 .team-picks-box { flex: 1 1 100%; }
+body.d3 .team-picks { display: flex; flex-direction: column; max-height: 260px; overflow: auto; border: 1px solid var(--line);
+  border-radius: 10px; padding: 4px 10px; }
+body.d3 .team-pick { display: flex; align-items: center; gap: 8px; min-height: 32px; border-top: 1px solid var(--line); cursor: pointer; }
+body.d3 .team-pick:first-child { border-top: 0; }
+body.d3 .team-pick .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.d3 .team-pick .small { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.d3 .team-pick.old .grow { color: var(--muted); }
+
 /* карточка на доске: метка после «кто · срок» */
 body.d3 .team-tag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 9px;
   border: 1px solid var(--line-strong); color: var(--muted); font-size: 11px; font-weight: 600; vertical-align: 1px; }
@@ -80,6 +105,7 @@ body.d3 .team-folder input { width: 260px; max-width: 100%; }
 /* мастер «Совместная работа» (_team_setup.html) — окно поверх настроек, как окна подключений */
 body.d3 dialog.tw-dlg { width: min(1120px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 0;
   border-radius: 18px; background: transparent; overflow: auto; }
+body.d3 #team-wz[aria-busy] { cursor: progress; }
 body.d3 .tw-dlg .sy-wz { max-width: none; min-height: min(640px, calc(100vh - 48px)); }
 body.d3 .team-wz-note { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
 body.d3 .tw-roles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -114,7 +140,7 @@ body.d3 .tw-reset { margin: 0; align-self: flex-start; }
   body.d3 dialog.tw-dlg { width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
   body.d3 .tw-roles { grid-template-columns: 1fr; }
   body.d3 .tw-path { flex-wrap: wrap; }
-  body.d3 .team-handoff, body.d3 .team-pause { padding-left: 0; }
+  body.d3 .team-handoff, body.d3 .team-pause, body.d3 .team-files { padding-left: 0; }
   body.d3 .team-pause-f { grid-template-columns: 1fr; }
   body.d3 .team-row { flex-wrap: wrap; }
   body.d3 .team-row .grow { flex: 1 1 60%; white-space: normal; }

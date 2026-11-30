@@ -143,6 +143,18 @@ def handoff_text(h: dict, who: str, at: str | None) -> str:
 
 
 def _put_files(uid: str, paths: list[str]) -> list[dict]:
+    """Файлы паузы: при обмене через общую папку — в папку задачи (напарник получит их там же через Syncthing),
+    при узле — в хранилище обмена."""
+    from opsdash import pair_files
+
+    if pair_files.root() is not None and paths:
+        cid = store.scalar("SELECT id FROM commitments WHERE team_uid=?", (uid,))
+        try:
+            names = pair_files.add_paths(cid, [p for p in paths if Path(p).expanduser().exists()], log=False)
+        except pair_files.FilesError as e:
+            raise HoldError(str(e)) from e
+        missing = [{"name": Path(p).name, "error": "нет такого файла"} for p in paths if not Path(p).expanduser().exists()]
+        return [{"name": n, "task_dir": True} for n in names] + missing
     out = []
     t = pair.transport()
     for raw in paths or []:
@@ -186,6 +198,13 @@ def _my_name() -> str:
 
 
 def _get_files(uid: str, files: list[dict]) -> list[Path]:
+    from opsdash import pair_files
+
+    if any(f.get("task_dir") for f in files or []):
+        c = store.row("SELECT * FROM commitments WHERE team_uid=?", (uid,))
+        d = pair_files.task_dir(c) if c else None
+        if d:
+            return [d / f["name"].rstrip("/") for f in files if f.get("task_dir")]
     out = []
     dest = config.DATA_DIR / "team-files" / uid
     t = None

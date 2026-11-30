@@ -414,3 +414,42 @@ def test_project_folder_marker_passport_and_conflicts(duo, tmp_path):
     assert str(theirs) in got["text"] and "about project.md" in got["text"] and "HANDOFF — Склад.md" in got["text"]
     assert "folder=" in got["link"], "сессия открывается в папке проекта у Олега"
     assert len(got["conflicts"]) == 1 and got["conflicts"][0]["project"] == "Склад"
+
+
+def test_task_files_in_shared_folder(duo, tmp_path):
+    a, b, folder = duo
+    work = tmp_path / "anna-disk" / "Компания" / "KPI"
+    work.mkdir(parents=True)
+    (work / "KPI декабрь.xlsx").write_bytes(b"v1")
+    (work / "расчёт").mkdir()
+    (work / "расчёт" / "query.sql").write_text("select 1", encoding="utf-8")
+    cid = run(a, f"""
+        from opsdash import pair_files
+        cid = records.add_commitment(direction="mine", whom="Олег Петров", what="KPI пролонгации на декабрь")
+        pair.share_task(cid)
+        names = pair_files.add_paths(cid, [{str(work / "KPI декабрь.xlsx")!r}, {str(work / "расчёт")!r}])
+        pair.sync()
+        out({{"cid": cid, "names": names, "files": [f["rel"] for f in pair_files.list_files(store.row("SELECT * FROM commitments WHERE id=?", (cid,)))]}})
+    """)
+    assert cid["names"] == ["KPI декабрь.xlsx", "расчёт/"]
+    assert set(cid["files"]) == {"KPI декабрь.xlsx", "расчёт/query.sql"}
+    dirs = list((folder / "Задачи").iterdir())
+    assert len(dirs) == 1 and dirs[0].name.startswith("KPI пролонгации"), "папка задачи с понятным именем"
+    seen = run(b, """
+        from opsdash import pair_files
+        pair.sync()
+        c = store.row("SELECT * FROM commitments WHERE source_type='team'")
+        log = [e["text"] for e in store.rows("SELECT text FROM task_log WHERE task_id=?", (c["id"],))]
+        out({"files": [f["rel"] for f in pair_files.list_files(c)], "log": log})
+    """)
+    assert set(seen["files"]) == {"KPI декабрь.xlsx", "расчёт/query.sql"}, "напарник видит те же файлы"
+    assert any(t.startswith("Добавлены файлы: KPI декабрь.xlsx") for t in seen["log"])
+    (work / "KPI декабрь.xlsx").write_bytes(b"v2")
+    upd = run(a, f"""
+        from opsdash import pair_files
+        out(pair_files.refresh({cid['cid']}))
+    """)
+    assert upd == ["KPI декабрь.xlsx"], "залито поверх только изменившееся"
+    assert (dirs[0] / "KPI декабрь.xlsx").read_bytes() == b"v2"
+    again = run(a, f"from opsdash import pair_files; out(pair_files.refresh({cid['cid']}))")
+    assert again == []

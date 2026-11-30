@@ -1387,9 +1387,67 @@
     if (anchor) anchor.scrollIntoView({ block: "start" });  // «Расход Claude» (#usage) — сразу к нему
   }
 
+  // --- раскрывающиеся блоки с подгрузкой (details[data-load]): содержимое — при первом раскрытии («Подобрать файлы»
+  // в окне общей задачи: подбор идёт по журналам сессий агентов, на всю доску сразу это было бы долго)
+  document.addEventListener("toggle", function (e) {
+    var box = e.target;
+    if (!box.matches || !box.matches("details[data-load]") || !box.open || box.dataset.loaded) return;
+    box.dataset.loaded = "1";
+    var into = box.querySelector("[data-load-into]") || box;
+    fetch(box.dataset.load, { credentials: "same-origin" }).then(function (r) { return r.text(); })
+      .then(function (html) { into.innerHTML = html; })
+      .catch(function () { into.textContent = "Не получилось подобрать файлы: впишите пути ниже"; delete box.dataset.loaded; });
+  }, true);
+
   // --- мастер «Совместная работа» — окно поверх настроек; закрыли — адрес снова у вкладки, «Обновить» его не откроет
+  // Шаги мастера — без перезагрузки страницы: форма или ссылка шага уходит запросом, из ответа берём новое содержимое
+  // окна и меняем только его. Окно не закрывается и не открывается заново, фон не мигает анимацией появления.
+  // Ответ без окна мастера («Готово») — обычный переход по адресу ответа
   var teamWz = document.getElementById("team-wz");
-  if (teamWz) teamWz.addEventListener("close", function () { history.replaceState(null, "", "/settings?tab=team"); });
+  if (teamWz) {
+    teamWz.addEventListener("close", function () { history.replaceState(null, "", "/settings?tab=team"); });
+    var wzBusy = false;
+    var wzLoad = function (resp) {
+      return resp.text().then(function (html) {
+        var fresh = new DOMParser().parseFromString(html, "text/html").getElementById("team-wz");
+        if (!fresh) { location.href = resp.url; return; }
+        teamWz.innerHTML = fresh.innerHTML;
+        history.replaceState(null, "", resp.url);
+        teamWz.scrollTop = 0;
+        var pane = teamWz.querySelector(".sy-wz-pane");
+        if (pane) pane.scrollTop = 0;
+        var title = teamWz.querySelector("#wz-title");
+        if (title) { title.setAttribute("tabindex", "-1"); title.focus({ preventScroll: true }); }
+      });
+    };
+    var wzGo = function (url, opts, fallback) {
+      if (wzBusy) return;
+      wzBusy = true;
+      teamWz.setAttribute("aria-busy", "true");
+      fetch(url, opts).then(wzLoad).catch(fallback).then(function () {
+        wzBusy = false;
+        teamWz.removeAttribute("aria-busy");
+      });
+    };
+    teamWz.addEventListener("submit", function (e) {
+      var form = e.target;
+      // у форм шагов есть кнопки name="action": form.action и form.method вернули бы их — берём атрибуты
+      var url = form.getAttribute("action"), method = (form.getAttribute("method") || "get").toLowerCase();
+      if (e.defaultPrevented || form.hasAttribute("data-confirm") || method !== "post" || !url) return;
+      e.preventDefault();
+      if (form.dataset.wzConfirm && !window.confirm(form.dataset.wzConfirm)) return;  // «Начать заново»
+      var data = new FormData(form);
+      if (e.submitter && e.submitter.name) data.append(e.submitter.name, e.submitter.value);
+      wzGo(url, { method: "POST", body: new URLSearchParams(data), credentials: "same-origin" },
+           function () { HTMLFormElement.prototype.submit.call(form); });
+    });
+    teamWz.addEventListener("click", function (e) {
+      var a = e.target.closest("a[href^='/settings?tab=team&wizard']");
+      if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      wzGo(a.href, { credentials: "same-origin" }, function () { location.href = a.href; });
+    });
+  }
 
   // --- «Нет» — почему? (MOD-3): причина кнопкой; «другое» — словами (Enter); ✕ — не отвечать ---
   var whyBar = document.querySelector("[data-why]");

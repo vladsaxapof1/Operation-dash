@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse
 
 from opsdash import config, pair, store
 
@@ -64,6 +65,22 @@ def team_of(c: dict) -> dict | None:
            "since": store.local(c["held_since"], "%d.%m %H:%M") if c.get("held_since") else "",
            "paused": store.local(c["paused_at"], "%d.%m %H:%M") if c.get("paused_at") else "",
            "partner_task": owner != me, "initial": _initial(pair.peer_name(owner)) if owner != me else ""}
+    from opsdash import pair_files
+
+    if pair_files.root() is not None:  # файлы задачи в общей папке обмена
+        from datetime import datetime
+
+        files = pair_files.list_files(c)
+        for f in files:
+            f["when"] = datetime.fromtimestamp(f["mtime"]).strftime("%d.%m %H:%M")
+            f["size_h"] = (f"{f['size'] / 1048576:.1f} МБ" if f["size"] >= 1048576 else
+                           f"{max(1, round(f['size'] / 1024))} КБ")
+        out["files"] = files
+        out["files_last"] = datetime.fromtimestamp(max(f["mtime"] for f in files)).strftime("%d.%m %H:%M") \
+            if files else ""
+        out["files_dir"] = bool(pair_files.task_dir(c))
+        out["files_sources"] = pair_files.sources_count(c)
+        out["files_on"] = True
     if c.get("paused_at") and c.get("team_uid"):
         from opsdash import pair_hold
 
@@ -247,6 +264,73 @@ def register(app: FastAPI, render, templates, back) -> None:
                 fields["due"] = due
             pair.suggest(cid, fields)
         return act(request, go, "Предложение уйдёт владельцу задачи при следующем обмене")
+
+    @app.post("/team/files/{cid}/upload")
+    async def team_files_upload(request: Request, cid: int):
+        from opsdash import pair_files
+
+        form = await request.form()
+        uploads = [(f.filename, await f.read()) for f in form.getlist("files") if getattr(f, "filename", "")]
+        try:
+            names = pair_files.add_uploads(cid, uploads)
+        except pair_files.FilesError as e:
+            return back(request, to=f"/commitments?task={cid}", err=str(e))
+        return back(request, f"В папку задачи: {', '.join(names)}" if names else "", err="" if names else "Файлы не выбраны", to=f"/commitments?task={cid}")
+
+    @app.get("/team/files/{cid}/suggest", response_class=HTMLResponse)
+    def team_files_suggest(cid: int):
+        """«Подобрать файлы»: кандидаты из сессий агентов и хода задачи — галочками (подгружается при раскрытии)."""
+        from markupsafe import escape
+
+        from opsdash import pair_files
+
+        items = pair_files.suggest(cid)
+        if not items:
+            return HTMLResponse('<p class="muted small">PULSE не нашёл файлов по этой задаче в сессиях агентов. '
+                                'Добавьте путь ниже или выберите файлы кнопкой «Добавить файлы».</p>')
+        rows = "".join(
+            f'<label class="team-pick{" old" if i.get("old") else ""}"><input type="checkbox" name="pick" '
+            f'value="{escape(i["path"])}"{" checked" if i["on"] else ""}><span class="grow" title="{escape(i["path"])}">'
+            f'{escape(i["name"])} <span class="muted">· {escape(i["folder"])}</span></span>'
+            f'<span class="muted small">{escape(i["why"])}</span></label>' for i in items)
+        return HTMLResponse(f'<div class="team-picks">{rows}</div>')
+
+    @app.post("/team/files/{cid}/path")
+    async def team_files_path(request: Request, cid: int):
+        from opsdash import pair_files
+
+        form = await request.form()
+        path = str(form.get("path") or "")
+        paths = [str(p) for p in form.getlist("pick")] + [p for p in path.splitlines() if p.strip()]
+        if not paths:
+            return back(request, to=f"/commitments?task={cid}", err="Отметьте файлы или впишите путь")
+        try:
+            names = pair_files.add_paths(cid, paths)
+        except pair_files.FilesError as e:
+            return back(request, to=f"/commitments?task={cid}", err=str(e))
+        return back(request, to=f"/commitments?task={cid}", msg=f"В папку задачи: {', '.join(names)}. PULSE запомнил исходники: «Обновить из исходников» "
+                             "зальёт свежие версии")
+
+    @app.post("/team/files/{cid}/refresh")
+    def team_files_refresh(request: Request, cid: int):
+        from opsdash import pair_files
+
+        try:
+            names = pair_files.refresh(cid)
+        except pair_files.FilesError as e:
+            return back(request, to=f"/commitments?task={cid}", err=str(e))
+        return back(request, to=f"/commitments?task={cid}", msg=f"Обновлены: {', '.join(names)}" if names else "Исходники не менялись: в папке задачи "
+                                                                             "уже последние версии")
+
+    @app.post("/team/files/{cid}/reveal")
+    def team_files_reveal(request: Request, cid: int, rel: str = Form("")):
+        from opsdash import filepaths, pair_files
+
+        try:
+            filepaths.reveal(pair_files.resolve(cid, rel))
+        except pair_files.FilesError as e:
+            return back(request, to=f"/commitments?task={cid}", err=str(e))
+        return back(request, to=f"/commitments?task={cid}", msg="Открыто в Finder")
 
     @app.post("/team/meeting/{mid}/shared")
     def team_meeting_shared(request: Request, mid: str, value: str = Form("auto")):

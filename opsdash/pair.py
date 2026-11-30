@@ -731,8 +731,8 @@ def preview() -> dict:
     load_extensions()
     me = my_key()
     sent = {(r["obj"], r["uid"]) for r in store.rows("SELECT obj, uid FROM team_state")}
-    projects = [p for p in store.rows("SELECT id, title, team_uid FROM projects WHERE shared=1")
-                if ("project", p["team_uid"]) not in sent]
+    all_projects = store.rows("SELECT id, title, team_uid FROM projects WHERE shared=1 ORDER BY title")
+    projects = [p for p in all_projects if ("project", p["team_uid"]) not in sent]
     tasks = [store.row("SELECT id, title, what, team_uid, team_owner FROM commitments WHERE id=?", (cid,))
              for cid in shared_task_ids()]
     tasks = [c for c in tasks if not c["team_owner"] or c["team_owner"] == me]
@@ -743,11 +743,12 @@ def preview() -> dict:
     log = [e for e in log if not e["team_uid"] or ("log", e["team_uid"]) not in sent]
     hidden = sum(1 for e in log if e["quote"] and (e["source_type"] or "") in PRIVATE_SOURCES)
     items = store.scalar(f"SELECT COUNT(*) FROM task_items WHERE task_id IN ({marks}) AND team_uid IS NULL", ids) or 0
-    meetings = []
+    meetings, meetings_total = [], 0
     for m in store.rows("SELECT * FROM meetings WHERE status IN ('transcribed', 'processing', 'processed') "
                         "ORDER BY started_at DESC LIMIT 200"):
         if not pair_meetings.is_shared(m):
             continue
+        meetings_total += 1
         key = m.get("team_key") or pair_meetings.key_for(m)
         if key and store.scalar("SELECT 1 FROM team_ops WHERE obj='meeting_copy' AND uid=? AND author=?", (key, me)):
             continue
@@ -755,7 +756,10 @@ def preview() -> dict:
     rules = store.rows("SELECT id, skill, text FROM skill_rules WHERE scope='shared' AND (team_author IS NULL OR "
                        "team_author=?) AND (team_uid IS NULL OR team_uid NOT IN (SELECT uid FROM team_state "
                        "WHERE obj='rule'))", (me,))
-    return {"projects": projects, "tasks": len(new_tasks), "task_titles": [c["title"] or c["what"] for c in new_tasks][:12],
+    # projects, tasks, log, meetings — ещё не отправленное; all_projects, tasks_total, meetings_total — всё общее,
+    # включая уже лежащее в папке обмена (напарник получит его, когда подключится)
+    return {"all_projects": all_projects, "tasks_total": len(tasks), "meetings_total": meetings_total,
+            "projects": projects, "tasks": len(new_tasks), "task_titles": [c["title"] or c["what"] for c in new_tasks][:12],
             "log": len(log), "quotes_hidden": hidden, "items_n": items, "meetings": meetings, "rules": rules,
             "meetings_since": settings().get("meetings_since") or ""}
 

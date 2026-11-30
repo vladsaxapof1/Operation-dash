@@ -583,6 +583,15 @@ CREATE TABLE IF NOT EXISTS team_state (      -- последнее общее с
     PRIMARY KEY (obj, uid)
 );
 
+CREATE TABLE IF NOT EXISTS team_files (       -- файлы общей задачи в общей папке: откуда взяты (только этот компьютер)
+    task_uid TEXT NOT NULL,          -- общий номер задачи
+    rel TEXT NOT NULL,               -- путь внутри папки задачи
+    source TEXT,                     -- исходник на этом компьютере; пусто — выбран в браузере
+    sha TEXT,                        -- какую версию залили последней
+    updated TEXT,
+    PRIMARY KEY (task_uid, rel)
+);
+
 CREATE TABLE IF NOT EXISTS team_peers (      -- PULSE напарника в журнале: профиль и докуда прочитан
     key TEXT PRIMARY KEY,
     name TEXT,
