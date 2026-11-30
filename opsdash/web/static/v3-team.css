@@ -7,7 +7,7 @@ body.d3 .team-ini { width: 32px; height: 32px; border-radius: 50%; flex: none; d
   font-weight: 600; letter-spacing: .02em; }
 
 /* окно задачи: блок «Напарник» под агентом */
-body.d3 .team-block { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px;
+body.d3 .team-block { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; min-width: 0;
   border-radius: 12px; background: var(--panel); border: 1px solid var(--line-card); }
 body.d3 .team-block.quiet { padding: 8px 12px; }
 body.d3 .team-block.quiet .team-ini { width: 26px; height: 26px; font-size: 11px; }
@@ -35,28 +35,36 @@ body.d3 .team-due { display: flex; gap: 8px; }
 body.d3 .team-due input { height: 30px; }
 
 /* файлы задачи в общей папке */
-body.d3 .team-files { flex: 1 0 100%; display: flex; flex-direction: column; gap: 6px; margin-top: 2px; padding: 10px 0 0 44px;
-  border-top: 1px solid var(--line); font-size: 13px; }
-body.d3 .team-files-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+body.d3 .team-files { flex: 1 0 100%; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px;
+  margin-top: 2px; padding: 10px 0 0 44px; border-top: 1px solid var(--line); font-size: 13px; }
+body.d3 .team-files-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
 body.d3 .team-files-h b { font-weight: 500; font-size: 14px; }
 body.d3 .team-files-h form { margin-left: auto; }
 body.d3 .team-file { display: flex; align-items: center; gap: 10px; min-width: 0; }
 body.d3 .team-file .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.d3 .team-file .small { flex: none; }
 body.d3 .team-file.conflict .grow { color: var(--warn-text); }
-body.d3 .team-files-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+body.d3 .team-files-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; min-width: 0; }
 body.d3 .team-files-acts label.btn { cursor: pointer; }
-body.d3 .team-path > summary { cursor: pointer; color: var(--muted); }
+/* «Подобрать файлы» — на всю ширину блока, а не по ширине самого длинного имени */
+body.d3 .team-path { flex: 1 1 100%; min-width: 0; }
+body.d3 .team-path > summary { cursor: pointer; color: var(--muted); width: max-content; }
 body.d3 .team-path > summary:hover { color: var(--text); }
-body.d3 .team-path-f { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; width: 100%; }
-body.d3 .team-path-f textarea { flex: 1 1 100%; box-sizing: border-box; }
-body.d3 .team-path-f > .muted, body.d3 .team-picks-box { flex: 1 1 100%; }
-body.d3 .team-picks { display: flex; flex-direction: column; max-height: 260px; overflow: auto; border: 1px solid var(--line);
-  border-radius: 10px; padding: 4px 10px; }
-body.d3 .team-pick { display: flex; align-items: center; gap: 8px; min-height: 32px; border-top: 1px solid var(--line); cursor: pointer; }
+body.d3 .team-path-f { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin-top: 8px; min-width: 0; }
+body.d3 .team-path-f > .muted { white-space: normal; }
+body.d3 .team-path-f textarea { width: 100%; box-sizing: border-box; min-height: 56px; }
+body.d3 .team-path-f .btn { align-self: flex-start; }
+body.d3 .team-picks-box { min-width: 0; }
+body.d3 .team-picks { display: flex; flex-direction: column; max-height: 300px; overflow: auto; border: 1px solid var(--line);
+  border-radius: 10px; padding: 2px 12px; }
+/* файл: галочка, имя и папка строкой; откуда взят — второй строкой, серым */
+body.d3 .team-pick { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center;
+  padding: 7px 0; border-top: 1px solid var(--line); cursor: pointer; }
 body.d3 .team-pick:first-child { border-top: 0; }
+body.d3 .team-pick input { grid-row: 1 / span 2; margin: 0; }
 body.d3 .team-pick .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-body.d3 .team-pick .small { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.d3 .team-pick .small { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; }
 body.d3 .team-pick.old .grow { color: var(--muted); }
 
 /* карточка на доске: метка после «кто · срок» */
