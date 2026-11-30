@@ -1387,6 +1387,10 @@
     if (anchor) anchor.scrollIntoView({ block: "start" });  // «Расход Claude» (#usage) — сразу к нему
   }
 
+  // --- мастер «Совместная работа» — окно поверх настроек; закрыли — адрес снова у вкладки, «Обновить» его не откроет
+  var teamWz = document.getElementById("team-wz");
+  if (teamWz) teamWz.addEventListener("close", function () { history.replaceState(null, "", "/settings?tab=team"); });
+
   // --- «Нет» — почему? (MOD-3): причина кнопкой; «другое» — словами (Enter); ✕ — не отвечать ---
   var whyBar = document.querySelector("[data-why]");
   if (whyBar) {

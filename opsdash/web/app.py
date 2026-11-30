@@ -324,7 +324,9 @@ def render(request: Request, name: str, **ctx) -> HTMLResponse:
     motion = (settings.get("web") or {}).get("motion") or ""
     ctx["motion"] = motion if motion in MOTIONS else ""  # пусто — не выбирали: решает «уменьшить движение» в системе
     env = ui(settings=settings)
-    if env is templates:  # страницы только нового дизайна (мастер «Совместная работа») — в нём и у классики
+    if ctx.pop("v3_only", False):  # вкладка «Совместная работа» и её мастер есть только в новом дизайне
+        env, ctx["design"] = templates_v3, "v3"
+    if env is templates:  # страницы только нового дизайна — в нём и у классики
         try:
             templates.get_template(name)
         except TemplateNotFound:

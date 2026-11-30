@@ -254,8 +254,12 @@ def register(app: FastAPI, render, back) -> None:
 
             ctx["upd"], ctx["installed"] = updates.last_check(), updates.installed()
             ctx["updating"] = request.query_params.get("updating") or ""  # «1» — обновление, «restart» — перезапуск
+        if tab == "team" and "wizard" in request.query_params:  # мастер «Совместная работа» — окном поверх вкладки
+            from opsdash.web import team_setup
+
+            ctx["wz"] = team_setup.context(request)
         ctx.update(panel_context(tab, settings, sort))
-        return render(request, "settings.html", nav="settings", **ctx)
+        return render(request, "settings.html", nav="settings", v3_only=tab == "team", **ctx)
 
     # --- проверки подключений ---
 

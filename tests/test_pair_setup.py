@@ -74,30 +74,32 @@ def test_share_candidates_include_tasks_with_partner_outside_projects():
 def test_wizard_first_role_walkthrough(client, tmp_path):
     folder = tmp_path / "обмен"
     (folder / ".stfolder").mkdir(parents=True)
-    assert "Кто начинает" in client.get("/team/setup").text
+    page = client.get("/team/setup").text  # старый адрес ведёт на настройки с окном мастера
+    assert 'id="team-wz"' in page and "Кто начинает" in page
     r = client.post("/team/setup/role", data={"role": "a"}, follow_redirects=False)
-    assert r.headers["location"].endswith("step=people")
+    assert r.headers["location"].endswith("wizard=people")
     client.post("/team/setup/people", data={"me": "Анна Ветрова", "partner": "Олег Петров"})
     assert team.status()["partner"]["name"] == "Олег Петров"
-    page = client.get(f"/team/setup?step=folder&path={folder}").text
+    page = client.get(f"/settings?tab=team&wizard=folder&path={folder}").text
     assert "Syncthing её видит" in page
+    assert "syncthing-macos/releases/latest" in page and "SyncthingWindowsSetup/releases/latest" in page, \
+        "ссылки на готовые приложения, а не на архив с исходниками"
     client.post("/team/setup/folder", data={"path": str(folder), "action": "save"})
     assert config.load_settings()["team"]["folder"] == str(folder)
     records.add_commitment(direction="to_me", who="Олег Петров", what="Прислать выгрузку")
-    assert "Прислать выгрузку" in client.get("/team/setup?step=share").text
+    assert "Прислать выгрузку" in client.get("/settings?tab=team&wizard=share").text
     client.post("/team/setup/meetings", data={"ok": "1", "since": "2026-11-01"})
     r = client.post("/team/setup/start", follow_redirects=False)
-    assert "step=invite" in r.headers["location"], r.headers["location"]
+    assert "wizard=invite" in r.headers["location"], r.headers["location"]
     assert pair.enabled() and config.load_settings()["team"]["meetings_since"] == "2026-11-01"
-    assert pair_setup.PREFIX in client.get("/team/setup?step=invite").text
-    config.update_settings("web", {"design": "v3"})  # вкладка «Совместная работа» — в новом дизайне
-    assert "Мастер настройки" in client.get("/settings?tab=team").text
+    assert pair_setup.PREFIX in client.get("/settings?tab=team&wizard=invite").text
+    assert "Мастер настройки" in client.get("/settings?tab=team").text  # и в классическом дизайне — новым
 
 
 def test_wizard_second_role_rejects_wrong_folder(client, tmp_path):
     client.post("/team/setup/role", data={"role": "b"})
     r = client.post("/team/setup/code", data={"code": "не код"}, follow_redirects=False)
-    assert "step=code" in r.headers["location"] and "err=" in r.headers["location"]
+    assert "wizard=code" in r.headers["location"] and "err=" in r.headers["location"]
     import base64
     import json
 
@@ -105,10 +107,10 @@ def test_wizard_second_role_rejects_wrong_folder(client, tmp_path):
                       "since": "2026-11-01", "meetings": True}).encode()
     code = pair_setup.PREFIX + base64.urlsafe_b64encode(raw).decode().rstrip("=")
     client.post("/team/setup/code", data={"code": code})
-    page = client.get("/team/setup?step=people").text
+    page = client.get("/settings?tab=team&wizard=people").text
     assert 'value="Олег Петров"' in page and 'value="Анна Ветрова"' in page, "имена из кода подставились"
     empty = tmp_path / "пусто"
     empty.mkdir()
     r = client.post("/team/setup/folder", data={"path": str(empty), "action": "save"}, follow_redirects=False)
-    assert "step=folder" in r.headers["location"], "без обмена напарника в папке дальше не пускает"
+    assert "wizard=folder" in r.headers["location"], "без обмена напарника в папке дальше не пускает"
     assert "Обмена напарника в этой папке пока нет" in client.get(r.headers["location"]).text

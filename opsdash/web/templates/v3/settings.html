@@ -157,7 +157,7 @@
 {% elif tab == 'team' %}
 {#- ===== Совместная работа: напарник (opsdash.pair, docs/07-совместная-работа.md) ===== #}
 {% set t = team_settings() %}
-<div class="sy-dashnote team-wz-note"><span class="grow">Впервые настраиваете вдвоём? Мастер проведёт по шагам: одному — «Я начинаю», второму — «Меня пригласили».</span><a class="btn{{ ' primary' if not t.s.enabled }}" href="/team/setup">Мастер настройки</a></div>
+<div class="sy-dashnote team-wz-note"><span class="grow">Впервые настраиваете вдвоём? Мастер проведёт по шагам: одному — «Я начинаю», второму — «Меня пригласили».</span><a class="btn{{ ' primary' if not t.s.enabled }}" href="/settings?tab=team&wizard=">Мастер настройки</a></div>
 <form method="post" action="/settings/team" class="sy-form">
   <section class="sy-sec" aria-label="Кто вы и кто напарник">
     {{ gh('Кто вы и кто напарник', 'у каждого свой PULSE и своя подписка Claude: общими бывают только данные') }}
@@ -248,6 +248,8 @@
 </section>
 {% endif %}
 {% endif %}
+
+{% if wz %}<dialog class="dlg tw-dlg" id="team-wz" aria-labelledby="wz-title" data-open-on-load>{% include "_team_setup.html" %}</dialog>{% endif %}
 
 {% elif tab == 'docs' %}
 {#- ===== Документы: папки для поиска (раздел может быть в архиве) ===== #}

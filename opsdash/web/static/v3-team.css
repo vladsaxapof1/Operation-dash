@@ -77,7 +77,10 @@ body.d3 .team-pj form { margin: 0; }
 body.d3 .team-folder { display: flex; gap: 8px; }
 body.d3 .team-folder input { width: 260px; max-width: 100%; }
 
-/* мастер «Совместная работа» (team_setup.html) */
+/* мастер «Совместная работа» (_team_setup.html) — окно поверх настроек, как окна подключений */
+body.d3 dialog.tw-dlg { width: min(1120px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 0;
+  border-radius: 18px; background: transparent; overflow: auto; }
+body.d3 .tw-dlg .sy-wz { max-width: none; min-height: min(640px, calc(100vh - 48px)); }
 body.d3 .team-wz-note { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
 body.d3 .tw-roles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 body.d3 .tw-roles form { margin: 0; display: flex; }
@@ -108,6 +111,7 @@ body.d3 .tw-code { width: 100%; box-sizing: border-box; word-break: break-all; }
 body.d3 .tw-reset { margin: 0; align-self: flex-start; }
 
 @media (max-width: 640px) {
+  body.d3 dialog.tw-dlg { width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
   body.d3 .tw-roles { grid-template-columns: 1fr; }
   body.d3 .tw-path { flex-wrap: wrap; }
   body.d3 .team-handoff, body.d3 .team-pause { padding-left: 0; }

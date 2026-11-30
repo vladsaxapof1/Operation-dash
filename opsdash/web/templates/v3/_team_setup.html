@@ -1,9 +1,12 @@
-{% extends "base.html" %}
+{#- Мастер «Совместная работа» (opsdash.pair_setup): окно поверх вкладки Настройки → Совместная работа, как окна
+    подключений. Шаги слева, анкета справа; две роли: «Я начинаю» (a) и «Меня пригласили» (b). Данные — словарь wz
+    (opsdash.web.team_setup.context) #}
 {% import "_icons.html" as icons %}
-{% block title %}Совместная работа{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/v3-system.css?v={{ static_v }}">{% endblock %}
-{#- Мастер настройки совместной работы (opsdash.pair_setup): окно как у мастера первого запуска — шаги слева,
-    анкета справа. Две роли: «Я начинаю» (a) и «Меня пригласили» (b), у каждой свои шаги #}
+{% set chapters, ch, role, wz_st = wz.chapters, wz.ch, wz.role, wz.st %}
+{% set team_s, me, partner, invite, owner_name = wz.team_s, wz.me, wz.partner, wz.invite, wz.owner_name %}
+{% set check, path, cand, preview, status, code, arrived, projects = wz.check, wz.path, wz.cand, wz.preview, wz.status, wz.code, wz.arrived, wz.projects %}
+{% set n_done = chapters | selectattr('status', 'equalto', 'done') | list | length %}
+{% set pname = (partner.name if partner else (invite.get('from') if role == 'b' else '')) or 'напарник' %}
 {% macro mark(ok, label, warn=False) -%}
 <span class="sy-st {{ '' if ok else ('wr' if warn else 'no') }}"><i></i><span>{{ label }}</span></span>
 {%- endmacro %}
@@ -15,25 +18,17 @@
   {% if next_label %}<form method="post" action="/team/setup/go"><input type="hidden" name="step" value="{{ step }}"><button class="btn primary" name="action" value="next">{{ next_label }} →</button></form>{% endif %}
 </div>
 {%- endmacro %}
-{% block body_class %} wz-only{% endblock %}
-{% block shell %}
-<main class="wz-shell">{{ self.content() }}</main>
-{% endblock %}
-{% block tabbar %}{% endblock %}
-{% block content %}
-{% set n_done = chapters | selectattr('status', 'equalto', 'done') | list | length %}
-{% set pname = (partner.name if partner else (invite.get('from') if role == 'b' else '')) or 'напарник' %}
 <section class="sy-wz team-wz" aria-labelledby="wz-title">
   <div class="sy-wz-hd">
-    <div><div class="sy-cap">Совместная работа · {{ 'вы начинаете' if role == 'a' and st.role else ('вас пригласили' if st.role else 'настройка') }}</div>
+    <div><div class="sy-cap">Совместная работа · {{ 'вы начинаете' if role == 'a' and wz_st.role else ('вас пригласили' if wz_st.role else 'настройка') }}</div>
       <p>Анкета на 10–15 минут. У каждого свой PULSE и своя подписка Claude: общими будут только данные.</p></div>
-    <a class="sy-ib" href="/settings?tab=team" aria-label="Закрыть мастер" title="Закрыть мастер">{{ icons.icon('close') }}</a>
+    <button type="button" class="sy-ib" data-dlg-close aria-label="Закрыть мастер" title="Закрыть мастер (Esc)">{{ icons.icon('close') }}</button>
   </div>
 
   <div class="sy-wz-body">
     <nav class="wiz-nav" aria-label="Шаги">
       {% for c in chapters %}
-      <a href="/team/setup?step={{ c.id }}" class="wiz-step is-{{ c.status }}{{ ' active' if c.id == ch.id }}"{% if c.id == ch.id %} aria-current="step"{% endif %}>
+      <a href="/settings?tab=team&wizard={{ c.id }}" class="wiz-step is-{{ c.status }}{{ ' active' if c.id == ch.id }}"{% if c.id == ch.id %} aria-current="step"{% endif %}>
         <span class="wiz-n">{% if c.status == 'done' and c.id != ch.id %}{{ icons.icon('check', 12) }}{% else %}{{ c.n }}{% endif %}</span>
         <span class="wiz-t"><span class="sy-ell">{{ c.title }}</span></span>
       </a>
@@ -52,9 +47,9 @@
       {% if ch.id == 'role' %}
       <div class="tw-roles">
         <form method="post" action="/team/setup/role"><input type="hidden" name="role" value="a">
-          <button class="tw-role{{ ' on' if st.role == 'a' }}"><b>Я начинаю</b><span>Назовёте себя и напарника, выберете папку обмена и что общее, включите обмен и получите код приглашения для напарника</span></button></form>
+          <button class="tw-role{{ ' on' if wz_st.role == 'a' }}"><b>Я начинаю</b><span>Назовёте себя и напарника, выберете папку обмена и что общее, включите обмен и получите код приглашения для напарника</span></button></form>
         <form method="post" action="/team/setup/role"><input type="hidden" name="role" value="b">
-          <button class="tw-role{{ ' on' if st.role == 'b' }}"><b>Меня пригласили</b><span>Обмен у напарника уже включён, его код у вас. Вставите код, выберете ту же папку обмена и получите его общие задачи</span></button></form>
+          <button class="tw-role{{ ' on' if wz_st.role == 'b' }}"><b>Меня пригласили</b><span>Обмен у напарника уже включён, его код у вас. Вставите код, выберете ту же папку обмена и получите его общие задачи</span></button></form>
       </div>
       <div class="sy-dashnote">Сервер не нужен: общую папку синхронизирует Syncthing прямо между вашими компьютерами. Обмен идёт, когда оба включены, а что накопилось без связи, догонит само.</div>
 
@@ -65,7 +60,7 @@
             <div class="sy-ct wide"><textarea id="tw-code" name="code" rows="3" class="sy-mono" required autofocus placeholder="PULSE-PAIR-1:…"></textarea></div></div>
           {% if invite %}<div class="sy-row"><div class="sy-lb"><b>Принят код от {{ invite.get('from') }}</b><span>Ключ PULSE {{ invite.get('key') }}{% if invite.get('folder') %} · папка обмена у него называется «{{ invite.get('folder') }}»{% endif %}</span></div></div>{% endif %}
         </div>
-        <div class="wiz-foot"><span class="grow"></span>{% if invite %}<a class="btn" href="/team/setup?step=people">С этим кодом дальше →</a>{% endif %}<button class="btn primary">Принять код →</button></div>
+        <div class="wiz-foot"><span class="grow"></span>{% if invite %}<a class="btn" href="/settings?tab=team&wizard=people">С этим кодом дальше →</a>{% endif %}<button class="btn primary">Принять код →</button></div>
       </form>
 
       {% elif ch.id == 'people' %}
@@ -80,8 +75,14 @@
       </form>
 
       {% elif ch.id == 'folder' %}
+      <div class="sy-card tw-get">
+        <div class="sy-row top"><div class="sy-lb"><b>Mac</b><span>Приложение Syncthing для Mac. На странице выпуска скачайте файл <code>Syncthing-….dmg</code>, а не «Source code»: в архиве с исходным кодом запускать нечего. Откройте .dmg, перетащите Syncthing в «Программы» и запустите. Он живёт в строке меню, рядом с часами, и стартует вместе с Mac</span></div>
+          <div class="sy-ct end"><a class="btn{{ ' primary' if is_mac }}" href="https://github.com/syncthing/syncthing-macos/releases/latest" target="_blank" rel="noopener">Скачать для Mac ↗</a></div></div>
+        <div class="sy-row top"><div class="sy-lb"><b>Windows</b><span>Установщик Syncthing для Windows: файл <code>syncthing-windows-setup-….exe</code>. Он ставит Syncthing и добавляет в автозапуск</span></div>
+          <div class="sy-ct end"><a class="btn{{ ' primary' if is_windows }}" href="https://github.com/Bill-Stewart/SyncthingWindowsSetup/releases/latest" target="_blank" rel="noopener">Скачать для Windows ↗</a></div></div>
+      </div>
       <ol class="tw-steps">
-        <li><b>Поставьте Syncthing</b> на оба компьютера (syncthing.net) и запустите. Его страница откроется на <code>http://127.0.0.1:8384</code>.</li>
+        <li><b>Откройте Syncthing:</b> страница <a href="http://127.0.0.1:8384" target="_blank" rel="noopener"><code>http://127.0.0.1:8384</code></a> в браузере (на Mac её же открывает пункт меню значка Syncthing). Syncthing нужен на обоих компьютерах.</li>
         <li><b>Познакомьте компьютеры.</b> В Syncthing: «Действия» → «Показать ID», пришлите свой ID напарнику, его устройство добавьте через «Добавить удалённое устройство».</li>
         {% if role == 'a' %}
         <li><b>Создайте папку обмена</b>, например <code>~/Sync/pulse-обмен</code>, добавьте её в Syncthing («Добавить папку») и на вкладке «Совместный доступ» отметьте устройство напарника.</li>
@@ -169,7 +170,7 @@
             <button type="button" class="btn sm" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('tw-invite').value); this.textContent='Скопировано'">Скопировать</button></div></div>
       </div>
       <ol class="tw-steps">
-        <li><b>{{ pname }} обновляет PULSE</b> до версии 2.0.67 или новее: Настройки → Обновления PULSE.</li>
+        <li><b>{{ pname }} обновляет PULSE</b> до версии 2.0.68 или новее: Настройки → Обновления PULSE.</li>
         <li><b>Принимает папку обмена в Syncthing</b> на своём компьютере.</li>
         <li><b>Открывает мастер:</b> Настройки → Совместная работа → «Мастер настройки» → «Меня пригласили» и вставляет код.</li>
       </ol>
@@ -229,4 +230,3 @@
     </div>
   </div>
 </section>
-{% endblock %}

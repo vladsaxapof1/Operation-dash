@@ -5,53 +5,63 @@ from __future__ import annotations
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import RedirectResponse
 
 from opsdash import config, pair, pair_setup, store, team
 
 
-def _go(step: str, msg: str = "", err: str = "") -> RedirectResponse:
-    q = f"?step={step}" + (f"&msg={quote(msg)}" if msg else "") + (f"&err={quote(err)}" if err else "")
-    return RedirectResponse("/team/setup" + q, status_code=303)
+def _go(step: str, msg: str = "", err: str = "", path: str = "") -> RedirectResponse:
+    """Мастер — окно поверх Настройки → Совместная работа: каждый шаг открывает её с окном на нужном шаге."""
+    q = f"&wizard={step}" + (f"&path={quote(path)}" if path else "") + (f"&msg={quote(msg)}" if msg else "") \
+        + (f"&err={quote(err)}" if err else "")
+    return RedirectResponse("/settings?tab=team" + q, status_code=303)
+
+
+def context(request: Request) -> dict:
+    """Данные окна мастера для шаблона v3/_team_setup.html (страница настроек кладёт их в wz)."""
+    st = pair_setup.state()
+    role = st["role"] or "a"
+    step = request.query_params.get("wizard", "")
+    step = step if step in pair_setup.ids(role) else pair_setup.current(st)
+    if not st["role"]:
+        step = "role"
+    chapters = pair_setup.steps(st)
+    ch = next(c for c in chapters if c["id"] == step)
+    s = pair.settings()
+    roles = team.status()
+    wz = {"chapters": chapters, "ch": ch, "role": role, "st": st, "team_s": s, "me": roles["me"],
+          "partner": roles["partner"], "invite": st["invite"], "owner_name": config.load_settings()["owner"]["name"],
+          "check": None, "path": "", "cand": None, "preview": None, "status": None, "code": "", "arrived": None,
+          "projects": []}
+    if step == "folder":
+        path = request.query_params.get("path") or s.get("folder") or ""
+        wz["check"] = pair_setup.check_folder(path, (st["invite"] or {}).get("key", "") if role == "b" else "") \
+            if path else None
+        wz["path"] = path
+    if step == "share":
+        wz["cand"] = pair_setup.share_candidates()
+    if step in ("start", "invite", "done"):
+        wz["status"] = pair.status()
+    if step == "start":
+        wz["preview"] = pair.preview()
+    if step == "invite":
+        wz["code"] = pair_setup.invite_code() if s.get("key") else ""
+    if step in ("same", "start") and role == "b":
+        wz["arrived"] = pair_setup.arrived()
+    if step == "folders":
+        wz["projects"] = pair_setup.shared_projects()
+    if step == "done":
+        wz["projects"] = store.rows("SELECT id, title, folder FROM projects WHERE shared=1 ORDER BY title")
+    return wz
 
 
 def register(app: FastAPI, render, back) -> None:
     pair.load_extensions()
 
-    @app.get("/team/setup", response_class=HTMLResponse)
+    @app.get("/team/setup")
     def team_setup(request: Request, step: str = ""):
-        st = pair_setup.state()
-        role = st["role"] or "a"
-        step = step if step in pair_setup.ids(role) else pair_setup.current(st)
-        if not st["role"]:
-            step = "role"
-        chapters = pair_setup.steps(st)
-        ch = next(c for c in chapters if c["id"] == step)
-        s = pair.settings()
-        roles = team.status()
-        ctx = {"chapters": chapters, "ch": ch, "role": role, "st": st, "team_s": s, "me": roles["me"],
-               "partner": roles["partner"], "invite": st["invite"], "owner_name": config.load_settings()["owner"]["name"]}
-        if step == "folder":
-            path = request.query_params.get("path") or s.get("folder") or ""
-            ctx["check"] = pair_setup.check_folder(path, (st["invite"] or {}).get("key", "") if role == "b" else "") \
-                if path else None
-            ctx["path"] = path
-        if step == "share":
-            ctx["cand"] = pair_setup.share_candidates()
-        if step == "start":
-            ctx["preview"] = pair.preview()
-            ctx["status"] = pair.status()
-        if step == "invite":
-            ctx["code"] = pair_setup.invite_code() if s.get("key") else ""
-            ctx["status"] = pair.status()
-        if step in ("same", "start") and role == "b":
-            ctx["arrived"] = pair_setup.arrived()
-        if step == "folders":
-            ctx["projects"] = pair_setup.shared_projects()
-        if step == "done":
-            ctx["status"] = pair.status()
-            ctx["projects"] = store.rows("SELECT id, title, folder FROM projects WHERE shared=1 ORDER BY title")
-        return render(request, "team_setup.html", nav="settings", **ctx)
+        """Старый адрес мастера и ссылки «Мастер настройки» — окно поверх настроек."""
+        return _go(step or pair_setup.current())
 
     @app.post("/team/setup/role")
     def setup_role(role: str = Form("")):
@@ -88,7 +98,7 @@ def register(app: FastAPI, render, back) -> None:
         expect = (st["invite"] or {}).get("key", "") if st["role"] == "b" else ""
         chk = pair_setup.check_folder(path, expect)
         if action == "check" or not chk["ok"]:
-            return RedirectResponse(f"/team/setup?step=folder&path={quote(path)}", status_code=303)
+            return _go("folder", path=path)
         config.update_settings("team", {"transport": "folder", "folder": str(chk["path"])})
         pair_setup.mark("folder")
         return _go(pair_setup.next_id(st["role"], "folder"))
