@@ -75,6 +75,13 @@
        title="{{ 'Показать все задачи' if new else 'Только задачи, которые добавил Claude и вы ещё не видели. Отметка снимается, когда задержите курсор на задаче или откроете её' }}"><i class="new-dot" aria-hidden="true"></i>Новые{% if new_tasks_count %}<span class="n acc" data-unseen>{{ new_tasks_count }}</span>{% endif %}</a>{% endif %}
     {% if due == 'none' or no_due_count %}<a class="t3-q{{ ' on' if due == 'none' }}" href="{{ toggles.no_due }}&view={{ view }}" aria-pressed="{{ 'true' if due == 'none' else 'false' }}"
        title="{{ 'Показать все задачи' if due == 'none' else 'Только открытые задачи без срока — чтобы назначить сроки' }}">Без срока{% if no_due_count %}<span class="n">{{ no_due_count }}</span>{% endif %}</a>{% endif %}
+    {#- напарник: задачи, которые ведёт он или где он исполнитель, и все общие #}
+    {% if team_counts %}
+    <a class="t3-q{{ ' on' if team == 'partner' }}" href="{{ toggles.team_partner }}&view={{ view }}" aria-pressed="{{ 'true' if team == 'partner' else 'false' }}"
+       title="{{ 'Показать все задачи' if team == 'partner' else 'Задачи, которые ведёт ' ~ team_counts.name ~ ', и задачи, где ' ~ team_counts.name ~ ' исполнитель' }}">{{ team_counts.name }}{% if team_counts.partner %}<span class="n">{{ team_counts.partner }}</span>{% endif %}</a>
+    <a class="t3-q{{ ' on' if team == 'shared' }}" href="{{ toggles.team_shared }}&view={{ view }}" aria-pressed="{{ 'true' if team == 'shared' else 'false' }}"
+       title="{{ 'Показать все задачи' if team == 'shared' else 'Задачи, которые видите вы оба: общие проекты и задачи, которыми поделились' }}">Общие{% if team_counts.shared %}<span class="n">{{ team_counts.shared }}</span>{% endif %}</a>
+    {% endif %}
     {% if no_due %}<button type="button" class="btn sm" data-dlg-open="due-dlg" title="Задачи без срока по одной: быстрый срок, своя дата или «оставить без срока»">Разобрать по одной</button>{% endif %}
     {% if quiet_on or quiet_tasks %}<a class="t3-q{{ ' on' if quiet_on }}" href="{{ toggles.quiet }}&view={{ view }}" aria-pressed="{{ 'true' if quiet_on else 'false' }}"
        title="{{ 'Показать все задачи' if quiet_on else 'Ваши задачи и что вам должны, по которым давно ничего не происходит: ни записи в ходе, ни движения. Срок при этом может быть ещё впереди' }}">Без движения{% if quiet_tasks %}<span class="n">{{ quiet_tasks | length }}</span>{% endif %}</a>{% endif %}

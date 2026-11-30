@@ -234,15 +234,22 @@ def job_transcribe(meeting_id: str, **_) -> str:
         bot.notify(f"❌ Не получилось расшифровать запись <b>{bot.e(meeting_id)}</b>: {bot.e(e)}")
         raise
     submit("memory-index")  # расшифровка находится в «Вспомнить» сразу, не дожидаясь разбора
-    if settings["recordings"].get("auto_process", True):
+    from opsdash import pair_meetings
+
+    here = pair_meetings.after_transcribe(meeting_id)  # общая встреча: разбирает тот, кто взялся первым
+    if settings["recordings"].get("auto_process", True) and here:
         submit("process-meeting", kind="heavy", args={"meeting_id": meeting_id})
     return meta["title"] + (f": {meta['duration_min']} мин" if meta.get("duration_min") else "")
 
 
-def job_process_meeting(meeting_id: str, **_) -> str:
+def job_process_meeting(meeting_id: str, rebuild: bool = False, **_) -> str:
+    from opsdash import pair_meetings
+
     settings = config.load_settings()
     if not records.get_meeting(meeting_id):  # встречу удалили, пока разбор ждал очереди
         return "встречи больше нет"
+    if not rebuild and not pair_meetings.should_process(meeting_id):
+        return "общую встречу разбирает напарник: разбор придёт от него"
     records.update_meeting(meeting_id, status="processing", error="")
     prompt = (
         f"Разбери встречу `{meeting_id}` (папка data/meetings/{meeting_id}/). "
@@ -267,6 +274,10 @@ def job_process_meeting(meeting_id: str, **_) -> str:
     m = records.get_meeting(meeting_id) or {}
     worklog.announce(log_from, "process-meeting", f"— встреча «{m.get('title') or meeting_id}»")
     submit("memory-index")  # разбор — в индекс «Вспомнить»; личная встреча из него уйдёт
+    try:
+        pair_meetings.after_process(meeting_id, rebuild=rebuild)  # общая встреча — разбор напарнику
+    except Exception as e:  # noqa: BLE001 — разбор готов; напарнику уйдёт при следующем обмене
+        store.log("team-sync", f"встреча {meeting_id}: разбор не отправлен: {e}", "warning")
     return "готово"
 
 
@@ -615,6 +626,16 @@ def job_voice(path: str, chat_id: str, reply_to: int | None = None, caption: str
     return job_ask(f"{caption}\n{text}".strip(), chat_id, reply_to)
 
 
+def job_team_sync(**_) -> str:
+    """Напарник: обмен журналом операций (opsdash.pair) — раз в минуту, пока совместная работа включена."""
+    from opsdash import pair
+
+    r = pair.sync()
+    if r.get("skipped"):
+        return r["skipped"]
+    return f"отправлено {r['sent']}, получено {r['applied']}" + (f", ждут {r['waiting']}" if r.get("waiting") else "")
+
+
 def job_housekeeping(**_) -> str:
     from opsdash import transcribe
 
@@ -735,6 +756,7 @@ REGISTRY = {
     "lessons": job_lessons,
     "decisions": job_decisions,
     "style": job_style,
+    "team-sync": job_team_sync,
 }
 
 TITLES = {
@@ -742,6 +764,7 @@ TITLES = {
     "collect:mail": "Сбор: почта",
     "collect:calendar": "Сбор: календарь",
     "recordings": "Поиск новых записей",
+    "team-sync": "Напарник: обмен",
     "docs-index": "Индекс документов",
     "agents-index": "Опыт агентов: индекс сессий",
     "agents-watch": "Поручения агентам: сессии и готовность",
@@ -999,6 +1022,8 @@ def tick(settings: dict | None = None) -> list[str]:
         go("docs-index")
     if _due("housekeeping", 5):
         go("housekeeping")
+    if settings["team"].get("enabled") and _due("team-sync", 1):
+        go("team-sync")
     if _due("memory-index", 5):  # новые сообщения и встречи — в «Вспомнить»; без новых — миллисекунды
         go("memory-index")
     if settings["office"].get("folders") and _due("agents-index", 60):  # опыт агентов — до того, как Claude Code удалит журналы

@@ -222,6 +222,13 @@ DEFAULTS: dict = {
         "days": 7,  # за сколько дней показывать сессии
         "agent_folder": "",  # «Поручить агенту»: папка по умолчанию, если похожих задач ещё не делали
     },
+    # напарник (opsdash.pair, docs/07-совместная-работа.md): общий контекст с одним коллегой. transport — folder
+    # (общая папка, Syncthing) или node (командный узел, адрес и токен TEAM_NODE_TOKEN в secrets). key — ключ этого
+    # PULSE в журнале операций: создаётся при включении. meetings_rule — встреча общая, если напарник в участниках
+    # или встреча по общему проекту; meetings_ok — человек подтвердил, что расшифровки можно отдавать напарнику
+    # meetings_since — встречи раньше этой даты (YYYY-MM-DD) по правилу не уходят: при включении — 30 дней назад
+    "team": {"enabled": False, "transport": "folder", "folder": "", "node_url": "", "key": "",
+             "meetings_rule": True, "meetings_ok": False, "meetings_since": ""},
     "autonomy": {
         "kaiten_create_for_me": "confirm",
         "kaiten_create_for_others": "confirm",

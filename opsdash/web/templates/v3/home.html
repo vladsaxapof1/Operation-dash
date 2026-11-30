@@ -401,6 +401,26 @@
   <div class="h3-foot bare"><span class="grow">{{ 'От вас сейчас ничего не ждут' if messages_on else 'Переписка не подключена' }}</span><a href="/commitments">Все {{ tasks_count }} на доске</a></div>
   {% endif %}
 </section>
+{#- напарник: что пришло от него — задачи на паузе, просьбы о паузе, его предложения, новые общие встречи и задачи #}
+{% set ti = team_inbox() %}
+{% if ti and not ti.empty %}
+<section class="team-home" aria-label="Напарник: {{ ti.partner.name }}">
+  <div class="h3-need-h"><span class="team-ini" aria-hidden="true">{{ ti.partner.initial }}</span><h2>{{ ti.partner.name }}</h2><span class="small muted">напарник</span><span class="grow"></span>
+    {% if ti.new_tasks %}<a class="small" href="/commitments?team=partner&new=1">{{ ti.new_tasks }} {{ plural(ti.new_tasks, 'новая задача', 'новые задачи', 'новых задач') }}</a>{% endif %}</div>
+  <div class="team-rows">
+    {% for c in ti.paused %}
+    <div class="team-row"><span class="d3-tag warn">пауза</span><a class="grow" href="/commitments?task={{ c.id }}">{{ c.title or c.what | truncate(90) }}</a>
+      <form class="inline" method="post" action="/team/resume/{{ c.id }}"><button class="btn sm primary">Продолжить у себя</button></form></div>
+    {% endfor %}
+    {% for n in ti.asks %}
+    <div class="team-row"><span class="d3-tag warn">просит паузу</span><a class="grow" href="{{ n.link }}">{{ n.text | truncate(110) }}</a></div>
+    {% endfor %}
+    {% for m in ti.meetings %}
+    <div class="team-row"><span class="d3-tag neu">встреча</span><a class="grow" href="/meetings/{{ m.id }}">{{ m.title or m.id }}</a><span class="small muted">{{ m.started_at | local('%d.%m %H:%M') }}</span></div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 {% if no_due %}{{ ui.due_dialog(no_due, due_choices, meeting_titles) }}{% endif %}
 {% if still %}{{ ui.quiet_dialog(still) }}{% endif %}
 {#- окна «Сделать задачей» у строк «Ответить» стоят вне ленты: фильтр ленты прячет строки, а окно должно открываться #}

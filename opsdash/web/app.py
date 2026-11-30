@@ -32,7 +32,7 @@ from starlette.concurrency import run_in_threadpool
 
 from opsdash import __version__, briefs, config, digests, filepaths, overview, priorities, proposals, records, store, worklog
 from opsdash import day as day_mod
-from opsdash.web import agent_views, alert_views, decisions_views, memory_views, settings_views, skills_views, welcome_views
+from opsdash.web import agent_views, alert_views, decisions_views, memory_views, settings_views, skills_views, team_views, welcome_views
 
 HERE = Path(__file__).parent
 app = FastAPI(title="PULSE", docs_url=None, redoc_url=None, openapi_url=None)
@@ -92,13 +92,14 @@ def f_date(value) -> str:
 UNSAFE_URL = re.compile(r'(href|src)\s*=\s*"\s*(javascript|data|vbscript):[^"]*"', re.IGNORECASE)
 
 
-def f_md(text: str, breaks: bool = True) -> str:
+def f_md(text: str, breaks: bool = True, fenced: bool = False) -> str:
     """Markdown → HTML. Сырой HTML в тексте экранируется: расшифровки и разборы приходят
     из файлов и переписки, им нельзя доверять. breaks=False — переносы строк внутри абзаца не рвут его
-    (тексты с ручным переносом по ширине: навыки, справка)."""
+    (тексты с ручным переносом по ширине: навыки, справка). fenced — блоки кода в ``` (справка: команды)."""
     text = (text or "").replace("<", "&lt;")
     out = md.markdown(
-        text, extensions=["tables", "sane_lists", "toc"] + (["nl2br"] if breaks else []),
+        text, extensions=["tables", "sane_lists", "toc"] + (["nl2br"] if breaks else [])
+        + (["fenced_code"] if fenced else []),
         extension_configs={"toc": {"slugify": slugify_unicode}},
     )
     # внутри `кода` Markdown экранирует & ещё раз: «&lt;» стало бы видно как есть — `C:\Users\&lt;вы>`
@@ -915,7 +916,7 @@ def commitments(request: Request, view: str = "board", status: str = "", directi
                 q: str = "", add: str = "", created: str = "", created_from: str = "", created_to: str = "",
                 due: str = "", due_from: str = "", due_to: str = "", scale: str = "week", sort: str = "",
                 new: str = "", task: int = 0, parent: int = 0, archived: str = "", project: str = "",
-                done_projects: str = "", group: str = "", updated: str = "", quiet: str = ""):
+                done_projects: str = "", group: str = "", updated: str = "", quiet: str = "", team: str = ""):
     from opsdash import gantt, projects
     from opsdash import quiet as quiet_mod
 
@@ -950,12 +951,19 @@ def commitments(request: Request, view: str = "board", status: str = "", directi
                                       sort=sort, archived=show_archived or bool(upd), project=project or None,
                                       ids=upd or None, quiet=still, **dates)
              if view == "list" else None)
+    # напарник: «Артема» — задачи, которые ведёт напарник или где он исполнитель; «Общие» — все общие задачи
+    team_ids = team_views.team_filter(team)
+    if team_ids is not None:
+        if board is not None:
+            board = {k: [c for c in col if c["id"] in team_ids] for k, col in board.items()}
+        if items is not None:
+            items = [c for c in items if c["id"] in team_ids]
     # «Между коллегами» по умолчанию скрыты: договорённости собираются и закрываются сами, но директор их не ведёт —
     # не видно ни колонки, ни их в «Готово», ни в счётчиках. Ищете сами (поиск, человек, проект, в «Списке» —
     # «между коллегами» в «Чьих задачах») — показываем и их, колонку — если нашлись
     prefs = task_prefs(request)
     others_pref, show_done = prefs["others"] == "1", prefs["done"] == "1"
-    explicit = bool(q or person or project or upd) or (view == "list" and direction == "other")
+    explicit = bool(q or person or project or upd or team_ids is not None) or (view == "list" and direction == "other")
     if board is not None:
         others_n = len(board["other"])
         if not (others_pref or explicit):
@@ -1045,6 +1053,8 @@ def commitments(request: Request, view: str = "board", status: str = "", directi
         ("others", "0" if others_pref else "1"), ("done", "0" if show_done else "1"))}
     toggles |= {f"cards_{v}": (without("cards") + f"&cards={v}").replace("?&", "?", 1) for v in ("short", "full")}
     toggles["stacks"] = (without("stacks") + f"&stacks={'0' if stacks_on else '1'}").replace("?&", "?", 1)
+    toggles |= {f"team_{v}": (without("team") + ("" if team == v else f"&team={v}")).replace("?&", "?", 1)
+                for v in ("partner", "shared")}
     # вид «Проекты»: в работе — карточками, готовые (завершённые и «10 из 10») — под плиткой «Готовые проекты»
     live_projects, done_projects_list = projects.split_finished(projects.list_projects("all")) if view == "projects" else ([], [])
     response = render(request, "commitments.html", nav="commitments", view=view, board=board, items=items, status=status,
@@ -1071,6 +1081,7 @@ def commitments(request: Request, view: str = "board", status: str = "", directi
                       no_due_count=records.no_due_count(others_pref), no_due=no_due, due_choices=due_choices() if no_due else [],
                       due_now_count=records.due_now_count(others_pref),
                       toggles=toggles, later_after=horizon, quiet_on=still, quiet_tasks=quiet_tasks,
+                      team=team if team_ids is not None else "", team_counts=team_views.team_counts(),
                       in_projects=store.scalar("SELECT COUNT(*) FROM commitments WHERE status='open' AND archived_at IS NULL "
                                                "AND project_id IS NOT NULL") or 0)
     if request.query_params.get("sort") in records.SORTS:
@@ -2796,7 +2807,7 @@ def help_page(request: Request, slug: str = "", example: str = ""):
     text = path.read_text(encoding="utf-8")
     text = re.sub(r"\]\((\d\d-[^)#]+)\.md(#[^)]*)?\)", r"](/help/\1\2)", text)
     text = re.sub(r"\]\(examples/([^)]+)\.md\)", r"](/help/examples/\1)", text)
-    body = f_md(text)
+    body = f_md(text, breaks=False, fenced=True)  # разделы перенесены по ширине: перенос строки — не новый абзац
     # оглавление текущего раздела — вложенными пунктами подменю (5.18): заголовки второго уровня
     toc = [{"id": m.group(1), "title": re.sub(r"<[^>]+>", "", m.group(2))}
            for m in re.finditer(r'<h2 id="([^"]+)">(.*?)</h2>', body)]
@@ -2820,6 +2831,7 @@ skills_views.register(app, render, back)
 decisions_views.register(app, render, back)
 memory_views.register(app, render, back)
 agent_views.register(app, render, ui, back)
+team_views.register(app, render, templates, back)  # напарник: кнопки, Сводка, «Офис», настройки
 alert_views.register(app, templates, back)
 
 

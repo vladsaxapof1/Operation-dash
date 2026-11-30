@@ -1,0 +1,89 @@
+/* Напарник (opsdash.pair, docs/07-совместная-работа.md). Своего цвета у напарника нет: его узнают по
+   инициалам в круге. Блоки собраны из токенов v3 (панель, линия, янтарь для «пауза» и «просит паузу»), чтобы общий
+   режим не спорил с остальным PULSE */
+
+body.d3 .team-ini { width: 32px; height: 32px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  background: var(--panel-2); border: 1px solid var(--line-strong); color: var(--text); font-size: 12px;
+  font-weight: 600; letter-spacing: .02em; }
+
+/* окно задачи: блок «Напарник» под агентом */
+body.d3 .team-block { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px;
+  border-radius: 12px; background: var(--panel); border: 1px solid var(--line-card); }
+body.d3 .team-block.quiet { padding: 8px 12px; }
+body.d3 .team-block.quiet .team-ini { width: 26px; height: 26px; font-size: 11px; }
+body.d3 .team-block.held { background: var(--warn-deep); border-color: var(--warn-line); }
+body.d3 .team-block.held .team-ini { background: var(--warn-soft); border-color: transparent; color: var(--warn-text); }
+body.d3 .team-block.paused { border-color: var(--line-strong); }
+body.d3 .team-b { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+body.d3 .team-b b { font-weight: 500; }
+body.d3 .team-block.quiet .team-b { color: var(--muted); }
+body.d3 .team-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+body.d3 .team-acts form { margin: 0; }
+body.d3 .team-handoff { flex: 1 0 100%; display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 2px 0 0;
+  padding: 10px 0 0 44px; border-top: 1px solid var(--line); font-size: 13px; }
+body.d3 .team-handoff dt { color: var(--muted); }
+body.d3 .team-handoff dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+body.d3 .team-pause { flex: 1 0 100%; padding-left: 44px; font-size: 13px; }
+body.d3 .team-pause > summary { cursor: pointer; color: var(--muted); width: max-content; }
+body.d3 .team-pause > summary:hover { color: var(--text); }
+body.d3 .team-pause-f { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-top: 10px; }
+body.d3 .team-pause-f label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
+body.d3 .team-pause-f textarea, body.d3 .team-pause-f input { width: 100%; box-sizing: border-box; }
+body.d3 .team-pause-f .btn { grid-column: 1 / -1; justify-self: start; }
+body.d3 .team-suggest { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+body.d3 .team-due { display: flex; gap: 8px; }
+body.d3 .team-due input { height: 30px; }
+
+/* карточка на доске: метка после «кто · срок» */
+body.d3 .team-tag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 9px;
+  border: 1px solid var(--line-strong); color: var(--muted); font-size: 11px; font-weight: 600; vertical-align: 1px; }
+body.d3 .team-tag.held, body.d3 .team-tag.paused { border-color: transparent; background: var(--warn-soft); color: var(--warn-text);
+  font-weight: 500; }
+body.d3 .team-tag.mine { border-color: transparent; background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+body.d3 .d3-tag.team { background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
+
+/* Сводка: «От напарника» во всю ширину, строки как в ленте «Нужно от вас» */
+body.d3 .team-home { margin-top: 16px; padding: 14px 16px; border-radius: 14px; background: var(--panel);
+  border: 1px solid var(--line-card); }
+body.d3 .team-home .h3-need-h { display: flex; align-items: center; gap: 10px; }
+body.d3 .team-home .h3-need-h h2 { margin: 0; font-size: 16px; }
+body.d3 .team-home .team-ini { width: 26px; height: 26px; font-size: 11px; }
+body.d3 .team-rows { display: flex; flex-direction: column; margin-top: 10px; }
+body.d3 .team-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line);
+  font-size: 14px; min-width: 0; }
+body.d3 .team-row .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.d3 .team-row form { margin: 0; }
+body.d3 .team-row .d3-tag { flex: none; }
+
+/* встреча и «Офис»: одна строка-плашка */
+body.d3 .team-meet, body.d3 .team-office { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 16px;
+  padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line-card); }
+body.d3 .team-list { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+body.d3 .team-list a { color: var(--muted); }
+body.d3 .team-list a:hover { color: var(--text); }
+
+/* настройки: способ обмена — вариант строкой, под ним его поля во всю ширину */
+body.d3 .team-mode { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 460px; }
+body.d3 .team-mode label { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+body.d3 .team-mode label:not(:first-child) { margin-top: 6px; }
+body.d3 .team-mode input[type="text"], body.d3 .team-mode input:not([type]), body.d3 .team-mode input[type="password"] {
+  width: 100%; box-sizing: border-box; }
+
+/* настройки: общие проекты — папка и кнопка в строке; остальные проекты свёрнуты */
+body.d3 .team-more > summary { cursor: pointer; padding: 12px 0 4px; color: var(--muted); font-size: 14px; width: max-content; }
+body.d3 .team-more > summary:hover { color: var(--text); }
+body.d3 .team-pj { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+body.d3 .team-pj form { margin: 0; }
+body.d3 .team-folder { display: flex; gap: 8px; }
+body.d3 .team-folder input { width: 260px; max-width: 100%; }
+
+@media (max-width: 640px) {
+  body.d3 .team-handoff, body.d3 .team-pause { padding-left: 0; }
+  body.d3 .team-pause-f { grid-template-columns: 1fr; }
+  body.d3 .team-row { flex-wrap: wrap; }
+  body.d3 .team-row .grow { flex: 1 1 60%; white-space: normal; }
+  body.d3 .team-handoff { grid-template-columns: 1fr; gap: 2px; }
+  body.d3 .team-pj, body.d3 .team-folder { width: 100%; justify-content: flex-start; }
+  body.d3 .team-folder input { flex: 1; width: auto; }
+  body.d3 .team-handoff dd { margin-bottom: 6px; }
+}

@@ -37,6 +37,10 @@ KINDS = {
     "mcp.call": "Действие в подключённом сервисе (MCP)",
     "memory.merge": "Объединить страницы памяти",
     "memory.fact": "Запомнить факт",
+    "team.suggest": "Напарник предлагает изменить задачу",
+    "team.rule": "Общее правило напарника для навыка",
+    "team.same": "Та же задача, что у напарника",
+    "team.same_project": "Тот же проект, что у напарника",
 }
 
 # надпись на кнопке подтверждения — что произойдёт, а не просто «Да»
@@ -59,6 +63,10 @@ ACTIONS = {
     "mcp.call": "Выполнить",
     "memory.merge": "Объединить",
     "memory.fact": "Запомнить",
+    "team.suggest": "Принять",
+    "team.rule": "Включить правило",
+    "team.same": "Связать",
+    "team.same_project": "Связать",
 }
 
 
@@ -300,6 +308,33 @@ def propose_task_done(*, commitment_id: int, quote: str | None = None, batch: st
     label = label or f"Закрыть задачу «{records.headline(c)}» ({records.route(c)}) — похоже, выполнена"
     return _create("task.done", label, payload, autonomy_key="task_done", reason=reason.strip(),
                    source_ref=source_ref, batch=batch)
+
+
+def propose_team_suggest(*, commitment_id: int, changes: dict, title: str, author: str) -> dict:
+    """Напарник изменил статус или срок вашей общей задачи у себя: решение — за вами (opsdash.pair)."""
+    payload = {"commitment_id": int(commitment_id), "changes": changes, "author": author}
+    return _create("team.suggest", title, payload, autonomy_key="team_suggest", reason=None,
+                   source_ref=f"team:{author}", batch="team")
+
+
+def propose_team_rule(*, skill: str, text: str, title: str, author: str, rule_uid: str) -> dict:
+    """Напарник сделал своё правило навыка общим: включится здесь после «Да» (opsdash.pair_rules)."""
+    payload = {"skill": skill, "text": text, "author": author, "rule_uid": rule_uid}
+    return _create("team.rule", title, payload, autonomy_key="team_rule", reason=None, source_ref=f"team:{author}",
+                   batch="team")
+
+
+def propose_team_same(*, local_id: int, remote_id: int, similarity: float, title: str) -> dict:
+    """Пришла задача напарника, похожая на свою, которой ещё не делились (opsdash.pair): «Да» объединяет."""
+    payload = {"commitment_id": int(local_id), "into": int(remote_id), "similarity": similarity}
+    return _create("team.same", title, payload, autonomy_key="team_same", reason=None,
+                   source_ref=None, batch="team")
+
+
+def propose_team_same_project(*, local_id: int, remote_id: int, title: str) -> dict:
+    payload = {"project_id": int(local_id), "into": int(remote_id)}
+    return _create("team.same_project", title, payload, autonomy_key="team_same", reason=None, source_ref=None,
+                   batch="team")
 
 
 def propose_task_meeting(*, commitment_id: int, event_uid: str, batch: str | None = None,
@@ -784,6 +819,26 @@ def execute(p: dict) -> dict:
         from opsdash import skills
 
         return {"rule_id": skills.add_rule(pl["skill"], pl["text"], source="lesson", proposal_id=p["id"])}
+    if kind == "team.suggest":
+        ch = pl.get("changes") or {}
+        if not store.row("SELECT 1 FROM commitments WHERE id=?", (pl["commitment_id"],)):
+            raise ProposalError("Задачи уже нет")
+        records.update_commitment(pl["commitment_id"], **{k: v for k, v in ch.items() if k in ("status", "due")
+                                                            and v is not None})
+        if "due" in ch and ch["due"] is None:
+            records.set_due(pl["commitment_id"], None)
+        return {"commitment_id": pl["commitment_id"]}
+    if kind == "team.same":
+        records.merge_commitments(pl["commitment_id"], pl["into"], note="та же задача, что у напарника")
+        return {"commitment_id": pl["into"]}
+    if kind == "team.same_project":
+        from opsdash import pair
+
+        return {"moved": pair.merge_same_project(pl["project_id"], pl["into"])}
+    if kind == "team.rule":
+        from opsdash import pair_rules
+
+        return {"rule_id": pair_rules.accept(pl)}
     if kind == "task.done":
         c = store.row("SELECT status FROM commitments WHERE id=?", (pl["commitment_id"],))
         if not c:

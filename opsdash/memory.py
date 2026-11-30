@@ -1442,6 +1442,8 @@ def absorb_inbox() -> dict:
     """Разобрать приёмник: файл переименовываем и читаем — новые строки тем временем ложатся в новый файл."""
     if store._query_only:
         return {}
+    from opsdash import pair_hold  # noqa: F401 — регистрирует строки team_hold (claim / pause от агентов)
+
     p = inbox_path()
     if not p.exists() or not p.stat().st_size:
         return {}

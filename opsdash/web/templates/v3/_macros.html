@@ -99,6 +99,7 @@
     {%- if c.quiet %} · {{ quiet_mark(c) }}{% endif -%}
     {%- if c.archived %} · архив{% endif -%}
     {%- set agent = agent_chip(c) | trim %}{% if agent %} · {{ agent }}{% endif -%}
+    {{- team_mark(c) -}}
     {%- if open_waits and not full %} · <span class="task-wait" title="Ждёт: {% for w in open_waits %}{{ ('«' ~ w.task.headline ~ '» (' ~ w.task.doer ~ ')') if w.task else w.event }}{{ '; ' if not loop.last }}{% endfor %}">{{ icons.icon('hourglass', 13) }}ждёт</span>{% endif -%}
   </div>
   {#- что сейчас и связи: в «Кратко» — по клику, в «Подробно» — сразу под метой #}
@@ -167,6 +168,82 @@
 </div>
 {% endmacro %}
 
+{% macro team_block(c) %}
+{#- напарник (opsdash.pair, docs/07-совместная-работа.md): чья задача, у кого она в работе, последняя пауза и кнопки.
+    Не общая — одна строка «Поделиться с …». Обмен выключен — ничего #}
+{% set tm = team_of(c) %}
+{% set pt = team_partner() %}
+{% if tm and pt and c.status == 'open' %}
+{% if not tm.shared %}
+<div class="team-block quiet">
+  <span class="team-ini" aria-hidden="true">{{ pt.initial }}</span>
+  <div class="team-b">Только у вас. {{ pt.short }} её не видит.</div>
+  <form class="inline" method="post" action="/team/share/task/{{ c.id }}"><button class="btn sm" title="{{ pt.short }} увидит задачу, ход и пункты">Сделать общей</button></form>
+</div>
+{% else %}
+<div class="team-block{{ ' held' if tm.holder and not tm.holder_me }}{{ ' paused' if tm.paused and not tm.holder }}">
+  <span class="team-ini" aria-hidden="true">{{ pt.initial if tm.partner_task or (tm.holder and not tm.holder_me) else icons.icon('stack', 16) }}</span>
+  <div class="team-b">
+    <b>{% if tm.holder and tm.holder_me %}У вашего агента с {{ tm.since }}
+       {%- elif tm.holder %}Работает агент: {{ tm.holder_name }}, с {{ tm.since }}
+       {%- elif tm.paused %}На паузе с {{ tm.paused }}{% if tm.handoff_by %} · {{ tm.handoff_by }}{% endif %}
+       {%- else %}Общая задача, сейчас свободна{% endif %}</b>
+    <span class="muted small">{% if tm.partner_task %}Ведёт {{ tm.owner }}. Статус и срок меняются через предложение{% else %}Ведёте вы. {{ pt.short }} видит задачу и ход{% endif %}</span>
+  </div>
+  <div class="team-acts">
+    {% if tm.holder and not tm.holder_me %}
+      <form class="inline" method="post" action="/team/ask-pause/{{ c.id }}"><button class="btn sm">Попросить паузу</button></form>
+    {% elif tm.holder_me %}
+      <form class="inline" method="post" action="/team/release/{{ c.id }}"><button class="btn sm ghost" title="Работа закончена или брошена: задача снова свободна">Отпустить</button></form>
+    {% else %}
+      {% if tm.paused %}<form class="inline" method="post" action="/team/resume/{{ c.id }}"><button class="btn sm primary" title="Новая сессия Claude Code: задача, блок «Пауза», ход и файлы">Продолжить у себя</button></form>{% endif %}
+      <form class="inline" method="post" action="/team/claim/{{ c.id }}"><button class="btn sm{{ ' ghost' if tm.paused }}" title="Отметить, что задача у вас: напарник не возьмёт её параллельно">Занять</button></form>
+    {% endif %}
+  </div>
+  {% if tm.handoff %}
+  <dl class="team-handoff">
+    {% for label, text in tm.handoff %}<dt>{{ label }}</dt><dd>{{ text }}</dd>{% endfor %}
+    {% if tm.branch or tm.files %}<dt>Файлы</dt><dd>{% if tm.branch %}ветка <code>{{ tm.branch }}</code>{% endif %}{% for f in tm.files %}{{ ', ' if tm.branch or not loop.first }}{{ f.name }}{% endfor %}</dd>{% endif %}
+  </dl>
+  {% endif %}
+  {% if tm.holder_me %}
+  <details class="team-pause">
+    <summary>Поставить на паузу</summary>
+    <form method="post" action="/team/pause/{{ c.id }}" class="team-pause-f">
+      <label>Сделано<textarea name="done" rows="2" required></textarea></label>
+      <label>Дальше<textarea name="next" rows="2" required></textarea></label>
+      <label>На чём остановились<input name="stopped_at"></label>
+      <label>Вопросы<input name="questions"></label>
+      <label>Ветка git<input name="branch" placeholder="pulse/{{ c.id }}"></label>
+      <button class="btn sm primary">Поставить на паузу</button>
+    </form>
+  </details>
+  {% endif %}
+  {% if tm.partner_task %}
+  <details class="team-pause">
+    <summary>Предложить изменение</summary>
+    <div class="team-suggest">
+      <form class="inline" method="post" action="/team/suggest/{{ c.id }}"><input type="hidden" name="status" value="done"><button class="btn sm">Закрыть задачу</button></form>
+      <form class="inline team-due" method="post" action="/team/suggest/{{ c.id }}"><input type="date" name="due" value="{{ c.due or '' }}" required aria-label="Новый срок"><button class="btn sm">Другой срок</button></form>
+    </div>
+  </details>
+  {% endif %}
+</div>
+{% endif %}
+{% endif %}
+{% endmacro %}
+
+{% macro team_mark(c) %}
+{#- метка на карточке доски: задача напарника (инициалы), у его агента, на паузе #}
+{%- set tm = team_of(c) if c.status == 'open' else none -%}
+{%- if tm and tm.shared -%}
+  {%- if tm.holder and not tm.holder_me %} · <span class="team-tag held" title="Работает агент: {{ tm.holder_name }}, с {{ tm.since }}">агент: {{ tm.holder_name.split()[0] }}</span>
+  {%- elif tm.holder_me %} · <span class="team-tag mine" title="У вашего агента с {{ tm.since }}">у агента</span>
+  {%- elif tm.paused %} · <span class="team-tag paused" title="На паузе с {{ tm.paused }}: можно продолжить">пауза</span>
+  {%- elif tm.partner_task %} · <span class="team-tag" title="Ведёт {{ tm.owner }}">{{ tm.initial }}</span>{% endif -%}
+{%- endif -%}
+{% endmacro %}
+
 {% macro task_dialog(c, meetings={}) %}
 {#- окно задачи по макету Task: слева статус и метки, заголовок и суть, агент, мета в 4 ячейки, блоки «Сейчас»,
     «Связи», «Пункты» (раскрыты), «Приоритет и время», «Источник», «Что известно по теме» (свёрнуты, суть видна в
@@ -227,6 +304,8 @@
         <a class="btn agent-hint" href="/agents?task={{ c.id }}" data-agent-open="{{ c.id }}" title="PULSE соберёт подробный промт для Claude Code или Codex: задача, источник, файлы и как похожее уже делали">Поручить агенту</a>
       </div>
       {% endif %}
+
+      {{ team_block(c) }}
 
       <div class="t3-meta">
         <div class="t3-mi wrap"><span>Кто → кому</span><b>{{ task_people(c) }}</b></div>

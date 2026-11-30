@@ -154,6 +154,100 @@
   <div class="sy-save"><button class="btn primary">Сохранить</button></div>
 </form>
 
+{% elif tab == 'team' %}
+{#- ===== Совместная работа: напарник (opsdash.pair, docs/07-совместная-работа.md) ===== #}
+{% set t = team_settings() %}
+<form method="post" action="/settings/team" class="sy-form">
+  <section class="sy-sec" aria-label="Кто вы и кто напарник">
+    {{ gh('Кто вы и кто напарник', 'у каждого свой PULSE и своя подписка Claude: общими бывают только данные') }}
+    <div class="sy-card">
+      {% call row('Вы', 'Имя, как в «Людях». От него PULSE считает, какая задача ваша, а какая напарника', 'tm-me') %}<div class="sy-ct"><input id="tm-me" name="me" value="{{ t.me.name if t.me else settings.owner.name }}"></div>{% endcall %}
+      {% call row('Напарник', 'Полное имя, если в «Людях» есть тёзки', 'tm-partner') %}<div class="sy-ct"><input id="tm-partner" name="partner" value="{{ t.partner.name if t.partner else '' }}" placeholder="Имя Фамилия"></div>{% endcall %}
+    </div>
+  </section>
+  <section class="sy-sec" aria-label="Обмен">
+    {{ gh('Обмен', ('раз в минуту · последний ' ~ (t.status.last_sync | ago if t.status.last_sync else 'ещё не было')) if t.s.enabled else 'выключен') }}
+    <div class="sy-card">
+      {% call row('Обмениваться с напарником', 'Общие проекты и задачи с ходом, общие встречи, паузы агентов. Переписка, почта, черновики и личные встречи не уходят никогда') %}<div class="sy-ct end">{{ sw('enabled', t.s.enabled, 'Обмениваться с напарником', '1') }}</div>{% endcall %}
+      <div class="sy-row top">
+        <div class="sy-lb"><b>Через что</b><span>Общая папка: её синхронизирует Syncthing, на сервере третьим узлом, чтобы обмен шёл, когда ноутбук напарника выключен. Командный узел: сервис на вашем сервере, адрес и токен выдаёт <code>./ops team node-token</code></span></div>
+        <div class="sy-ct wide team-mode">
+          <label><input type="radio" name="mode" value="folder" {{ 'checked' if t.s.transport != 'node' }}> Общая папка</label>
+          <input name="folder" value="{{ t.s.folder }}" placeholder="~/Sync/pulse-shared" aria-label="Общая папка">
+          <label><input type="radio" name="mode" value="node" {{ 'checked' if t.s.transport == 'node' }}> Командный узел</label>
+          <input name="node_url" value="{{ t.s.node_url }}" placeholder="https://pulse.example.com" aria-label="Адрес узла">
+          <input name="node_token" type="password" placeholder="{{ 'токен сохранён' if t.token else 'токен узла' }}" aria-label="Токен узла" autocomplete="off">
+        </div>
+      </div>
+      {% if t.s.enabled %}
+      <div class="sy-row">
+        <div class="sy-lb"><b>Сейчас</b><span>Ключ этого PULSE: {{ t.status.key }}{% if t.status.partner and t.status.partner.last_seen %} · напарник на связи {{ t.status.partner.last_seen | ago }}, PULSE {{ t.status.partner.version or '?' }}{% elif t.s.enabled %} · напарник ещё не подключился{% endif %}</span></div>
+        <div class="sy-ct end"><span class="small muted">общих задач {{ t.status.shared_tasks }}{% if t.status.not_sent %} · не отправлено {{ t.status.not_sent }}{% endif %}{% if t.status.waiting %} · ждут {{ t.status.waiting }}{% endif %}</span></div>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+  <section class="sy-sec" aria-label="Встречи">
+    {{ gh('Общие встречи', 'расшифровка и разбор встречи уходят напарнику целиком') }}
+    <div class="sy-card">
+      {% call row('Расшифровки можно отдавать напарнику', 'Записи встреч с третьими людьми окажутся на компьютере напарника. Включайте, если это допускают правила компании') %}<div class="sy-ct end">{{ sw('meetings_ok', t.s.meetings_ok, 'Расшифровки можно отдавать напарнику', '1') }}</div>{% endcall %}
+      {% call row('Встреча общая сама', 'Если напарник среди участников или встреча по общему проекту. Любую встречу можно переключить на её странице; личная не уходит никогда') %}<div class="sy-ct end">{{ sw('meetings_rule', t.s.meetings_rule, 'Встреча общая сама', '1') }}</div>{% endcall %}
+      {% call row('Встречи начиная с', 'Более ранние по правилу не уходят, их можно отдать по одной кнопкой на встрече. При включении обмена — 30 дней назад', 'tm-since') %}<div class="sy-ct"><input type="date" id="tm-since" name="meetings_since" value="{{ t.s.meetings_since }}"></div>{% endcall %}
+    </div>
+  </section>
+  <div class="sy-save"><button class="btn primary">Сохранить</button></div>
+</form>
+{% set pv = t.preview %}
+{% if pv and (pv.projects or pv.tasks or pv.meetings or pv.rules) %}
+<section class="sy-sec" aria-label="Что уйдёт при следующем обмене">
+  {{ gh('Что уйдёт при следующем обмене', 'ещё не отправлено напарнику') }}
+  <div class="sy-card team-pv">
+    {% if pv.projects %}<div class="sy-row"><div class="sy-lb"><b>Проекты</b><span>{{ pv.projects | map(attribute='title') | join(', ') }}</span></div></div>{% endif %}
+    {% if pv.tasks %}<div class="sy-row"><div class="sy-lb"><b>Задачи: {{ pv.tasks }}</b><span>{{ pv.task_titles | select | join('; ') }}{% if pv.tasks > pv.task_titles | length %} и ещё {{ pv.tasks - pv.task_titles | length }}{% endif %}</span></div></div>{% endif %}
+    {% if pv.log %}<div class="sy-row"><div class="sy-lb"><b>Записи хода: {{ pv.log }}</b><span>{% if pv.quotes_hidden %}Цитаты из личных чатов не уйдут: {{ pv.quotes_hidden }}. {% endif %}Пункты задач: {{ pv.items_n }}</span></div></div>{% endif %}
+    {% if pv.meetings %}<div class="sy-row"><div class="sy-lb"><b>Встречи: {{ pv.meetings | length }}</b><span>{% for m in pv.meetings[:6] %}{{ m.started_at | local('%d.%m') }} {{ m.title }}{{ '; ' if not loop.last }}{% endfor %}{% if pv.meetings | length > 6 %} и ещё {{ pv.meetings | length - 6 }}{% endif %}</span></div></div>{% endif %}
+    {% if pv.rules %}<div class="sy-row"><div class="sy-lb"><b>Правила навыков: {{ pv.rules | length }}</b></div></div>{% endif %}
+    <p class="sy-hint">Переписка, почта, черновики, документы и личные встречи не уходят никогда.</p>
+  </div>
+</section>
+{% endif %}
+{% if t.s.enabled %}
+<section class="sy-sec" aria-label="Общие проекты">
+  {{ gh('Общие проекты', 'задачи общего проекта видит напарник; папку проекта синхронизирует Syncthing, у каждого она лежит на своём месте') }}
+  {% set shared_p = t.projects | selectattr('shared') | list %}
+  {% set other_p = t.projects | rejectattr('shared') | list %}
+  <div class="sy-card">
+    {% for p in shared_p %}
+    <div class="sy-row top">
+      <div class="sy-lb"><a href="/projects/{{ p.id }}"><b>{{ p.title }}</b></a>
+        <span>{{ ('Папка: ' ~ p.folder) if p.folder else 'Папка на этом компьютере не связана: агент не найдёт паспорт и файлы' }}</span></div>
+      <div class="sy-ct end team-pj">
+        <form class="team-folder" method="post" action="/team/project/{{ p.id }}/folder"><input name="path" value="{{ p.folder or '' }}" placeholder="~/Проекты/Склад" aria-label="Папка проекта «{{ p.title }}»"><button class="btn sm{{ ' primary' if not p.folder }}">{{ 'Изменить' if p.folder else 'Связать' }}</button></form>
+        <form method="post" action="/team/share/project/{{ p.id }}"><input type="hidden" name="on" value="0"><button class="btn sm ghost">Больше не делиться</button></form>
+      </div>
+    </div>
+    {% else %}<p class="sy-hint">Общих проектов пока нет: выберите ниже.</p>{% endfor %}
+    {% if other_p %}
+    <details class="team-more"{{ ' open' if not shared_p }}>
+      <summary>Другие проекты: {{ other_p | length }}</summary>
+      {% for p in other_p %}
+      <div class="sy-row">
+        <div class="sy-lb"><a href="/projects/{{ p.id }}">{{ p.title }}</a></div>
+        <form class="sy-ct end" method="post" action="/team/share/project/{{ p.id }}"><input type="hidden" name="on" value="1"><button class="btn sm">Сделать общим</button></form>
+      </div>
+      {% endfor %}
+    </details>
+    {% endif %}
+  </div>
+</section>
+{% if t.conflicts %}
+<section class="sy-sec" aria-label="Файлы правили одновременно">
+  {{ gh('Файлы правили одновременно', 'Syncthing сохранил вторую версию рядом: сравните и оставьте одну') }}
+  <div class="sy-card">{% for c in t.conflicts %}<div class="sy-row"><div class="sy-lb"><b>{{ c.project }}</b><span class="sy-mono">{{ c.path }}</span></div></div>{% endfor %}</div>
+</section>
+{% endif %}
+{% endif %}
+
 {% elif tab == 'docs' %}
 {#- ===== Документы: папки для поиска (раздел может быть в архиве) ===== #}
 {% if not docs_on %}

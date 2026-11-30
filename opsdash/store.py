@@ -559,6 +559,38 @@ CREATE TABLE IF NOT EXISTS state (
     value TEXT
 );
 
+CREATE TABLE IF NOT EXISTS team_ops (        -- журнал операций напарника (opsdash.pair): свои и чужие
+    op TEXT PRIMARY KEY,             -- номер операции (ULID): порядок применения и «последняя правка побеждает»
+    obj TEXT NOT NULL,               -- task | project | log | item | wait | hold | handoff | suggest | meeting | …
+    uid TEXT,                        -- общий номер объекта
+    author TEXT NOT NULL,            -- ключ PULSE автора
+    at TEXT,
+    data TEXT DEFAULT '{}',          -- поля и новые значения
+    mine INTEGER DEFAULT 0,          -- 1 — своя операция
+    state TEXT,                      -- свои: pending | sent; чужие: applied | waiting (ждёт объект) | rejected
+    note TEXT,                       -- почему отклонена или чего ждёт
+    created TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_team_ops_state ON team_ops(mine, state);
+CREATE INDEX IF NOT EXISTS ix_team_ops_uid ON team_ops(obj, uid);
+
+CREATE TABLE IF NOT EXISTS team_state (      -- последнее общее состояние объекта: что уже ушло или пришло
+    obj TEXT NOT NULL,
+    uid TEXT NOT NULL,
+    data TEXT DEFAULT '{}',
+    versions TEXT DEFAULT '{}',      -- поле → номер операции, которая его поставила
+    owner TEXT,                      -- ключ PULSE владельца
+    PRIMARY KEY (obj, uid)
+);
+
+CREATE TABLE IF NOT EXISTS team_peers (      -- PULSE напарника в журнале: профиль и докуда прочитан
+    key TEXT PRIMARY KEY,
+    name TEXT,
+    version TEXT,
+    cursor TEXT DEFAULT '{}',        -- папка: файл → байт; узел: номер последней операции
+    last_seen TEXT
+);
+
 CREATE TABLE IF NOT EXISTS log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts TEXT,
@@ -660,6 +692,32 @@ MIGRATIONS = [
     ("proposals", "auto", "INTEGER DEFAULT 0",
      "UPDATE proposals SET auto=1 WHERE status IN ('done', 'failed') AND decided_at IS NOT NULL "
      "AND (julianday(decided_at) - julianday(created)) * 86400 < 3"),
+    # напарник (PAIR-0, opsdash.team): «Я» и напарник в «Людях»; у задачи общий номер и абсолютные роли — кто делает
+    # и для кого (ссылки на «Людей»). direction остаётся: из ролей его потом посчитает каждый PULSE со своей стороны
+    ("people", "team_role", "TEXT"),            # me — владелец этого PULSE | partner — напарник; пусто — не в команде
+    ("commitments", "team_uid", "TEXT"),        # общий номер (ULID): создаётся без сервера, одинаков у обоих PULSE
+    ("commitments", "doer_id", "INTEGER"),      # кто делает: people.id; пусто — человека нет в «Людях»
+    ("commitments", "for_id", "INTEGER"),       # для кого
+    # напарник (PAIR-1…5, opsdash.pair): общие объекты получают общий номер, задачи — владельца и держателя
+    ("people", "team_key", "TEXT"),             # ключ PULSE этого человека в журнале операций (у «Я» и напарника)
+    ("commitments", "shared_at", "TEXT"),       # задачей поделились кнопкой (задачи общих проектов общие и так)
+    ("commitments", "team_owner", "TEXT"),      # ключ PULSE владельца общей задачи: статус и срок меняет только он
+    ("commitments", "held_by", "TEXT"),         # ключ того, у кого задача в работе (агент занял); пусто — свободна
+    ("commitments", "held_since", "TEXT"),
+    ("commitments", "paused_at", "TEXT"),       # поставлена на паузу с блоком «Пауза»: можно подхватить
+    ("projects", "team_uid", "TEXT"),
+    ("projects", "shared", "INTEGER DEFAULT 0"),  # общий проект: его задачи видит напарник
+    ("projects", "folder", "TEXT"),             # папка общего проекта на этом компьютере (метка .pulse-project)
+    ("task_log", "team_uid", "TEXT"),
+    ("task_log", "team_author", "TEXT"),        # ключ PULSE автора; пусто или свой — запись этого PULSE
+    ("task_items", "team_uid", "TEXT"),
+    ("task_links", "team_uid", "TEXT"),
+    ("meetings", "team_key", "TEXT"),           # ключ общей встречи: UID события календаря без приставки + начало
+    ("meetings", "shared", "INTEGER"),          # 1 — общая, 0 — не делиться; пусто — по правилу «общая встреча»
+    ("meetings", "team_owner", "TEXT"),         # чья запись основная (ключ PULSE); пусто — своя
+    ("skill_rules", "scope", "TEXT DEFAULT 'own'"),  # own — личное правило | shared — общее с напарником
+    ("skill_rules", "team_uid", "TEXT"),
+    ("skill_rules", "team_author", "TEXT"),
 ]
 
 
@@ -674,6 +732,22 @@ def _migrate(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
             for sql in backfill:
                 conn.execute(sql)
+    # общий номер задачи (PAIR-0): старым задачам — по времени создания, чтобы номера шли в том же порядке. Без номера
+    # бывают и задачи, которые завёл PULSE прежней версии, пока новый код уже лежал на диске: им — номер и роли
+    fresh = conn.execute("SELECT id, created FROM commitments WHERE team_uid IS NULL").fetchall()
+    for r in fresh:
+        conn.execute("UPDATE commitments SET team_uid=? WHERE id=?", (new_uid(r[1]), r[0]))
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ix_commitments_team_uid ON commitments(team_uid)")
+    for table in ("projects", "task_log", "task_items", "task_links", "skill_rules"):
+        conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS ix_{table}_team_uid ON {table}(team_uid)")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_meetings_team_key ON meetings(team_key)")
+    filled = conn.execute("SELECT 1 FROM state WHERE key='team_roles_filled'").fetchone()
+    if fresh or not filled:
+        from opsdash import team  # роли считаются по «Людям»: модуль импортирует store, поэтому — здесь
+
+        team.fill(conn, None if not filled else [r[0] for r in fresh])
+        if not filled:
+            conn.execute("INSERT INTO state(key, value) VALUES('team_roles_filled', 'true')")
     # раздел «Дайджесты» появился 27.10.2026: уже отправленные дайджесты переносим из ленты бота (один раз)
     if not conn.execute("SELECT 1 FROM state WHERE key='digests_backfilled'").fetchone():
         conn.execute("INSERT INTO digests(kind, text, created) SELECT CASE WHEN text LIKE '<b>Итоги дня%' "
@@ -697,6 +771,27 @@ def _migrate(conn: sqlite3.Connection) -> None:
 
 def utcnow() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+_ULID_ABC = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"  # Crockford base32: без I, L, O, U
+
+
+def new_uid(at: str | datetime | None = None) -> str:
+    """Общий номер объекта (ULID, 26 знаков): 48 бит времени в миллисекундах и 80 случайных. Создаётся без сервера,
+    два PULSE не получат одинаковый, сортировка по строке — по времени. at — время создания (ISO или datetime);
+    пусто или не разобралось — сейчас."""
+    when = at
+    if isinstance(at, str):
+        try:
+            when = datetime.fromisoformat(at)
+        except ValueError:
+            when = None
+    if not isinstance(when, datetime):
+        when = datetime.now(timezone.utc)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    value = (int(when.timestamp() * 1000) & (2 ** 48 - 1)) << 80 | int.from_bytes(os.urandom(10), "big")
+    return "".join(_ULID_ABC[(value >> shift) & 31] for shift in range(125, -1, -5))
 
 
 def to_utc_iso(dt: datetime) -> str:

@@ -8,7 +8,7 @@ import math
 import re
 from datetime import date, datetime, time, timedelta, timezone
 
-from opsdash import config, store, worklog
+from opsdash import config, store, team, worklog
 
 DIRECTIONS = {"mine": "мои задачи", "to_me": "мне должны", "other": "между коллегами"}
 
@@ -92,16 +92,20 @@ def upsert_person(name: str, *, role=None, aliases=None, telegram=None, ymesseng
             (name or existing["name"], role, store.json_col(merged), telegram, ymessenger, email, kaiten_user_id,
              notes, store.utcnow(), existing["id"]),
         )
+        team.fill()  # имя или псевдоним могли сделать человека исполнителем задач (роли напарника, opsdash.team)
         return existing["id"]
-    return store.execute(
+    pid = store.execute(
         """INSERT INTO people(name, role, aliases, telegram, ymessenger, email, kaiten_user_id, notes, updated)
            VALUES(?,?,?,?,?,?,?,?,?)""",
         (name, role, store.json_col(aliases or []), telegram, ymessenger, email, kaiten_user_id, notes, store.utcnow()),
     )
+    team.fill()
+    return pid
 
 
 def delete_person(person_id: int) -> None:
     store.execute("DELETE FROM people WHERE id=?", (person_id,))
+    team.fill()
 
 
 # --- обещания ----------------------------------------------------------------
@@ -152,12 +156,14 @@ def add_commitment(*, direction: str, what: str, who: str | None = None, whom: s
     now = store.utcnow()
     # задачи, которые добавил Claude, — «новые», пока директор их не увидит; свои она уже видела
     seen = now if source_type == "manual" else None
+    people = team._people()
+    doer_id, for_id = team.roles(direction, who, whom, team.me_id(people), people)
     return store.execute(
         """INSERT INTO commitments(direction, who, whom, what, title, due, status, source_type, source_ref, quote,
-           kaiten_card_id, note, parent_id, project_id, seen_at, created, updated)
-           VALUES(?,?,?,?,?,?,'open',?,?,?,?,?,?,?,?,?,?)""",
+           kaiten_card_id, note, parent_id, project_id, seen_at, created, updated, team_uid, doer_id, for_id)
+           VALUES(?,?,?,?,?,?,'open',?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (direction, who, whom, what, (title or "").strip() or None, due, source_type, source_ref, quote, kaiten_card_id,
-         note, parent_id or None, project_id or None, seen, now, now),
+         note, parent_id or None, project_id or None, seen, now, now, store.new_uid(), doer_id, for_id),
     )
 
 
@@ -423,6 +429,8 @@ def update_commitment(cid: int, **fields) -> None:
     old = store.row("SELECT status, due, kaiten_card_id FROM commitments WHERE id=?", (cid,)) or {}
     was = old.get("status")
     store.execute(f"UPDATE commitments SET {', '.join(sets)} WHERE id=?", [*params, cid])
+    if any(fields.get(k) is not None for k in ("who", "whom", "direction")):
+        team.sync(cid)
     if fields.get("due"):  # срок перенесли не раньше подсказки — она выполнена
         store.execute("UPDATE commitments SET due_hint=NULL, due_hint_why=NULL, due_hint_from=NULL "
                       "WHERE id=? AND due_hint IS NOT NULL AND due_hint <= ?", (cid, fields["due"]))
@@ -984,6 +992,7 @@ def edit_commitment(cid: int, *, title: str, what: str, direction: str, who: str
                   "seen_at=COALESCE(seen_at, ?), updated=? WHERE id=?",
                   (title or None, what, direction, (who or "").strip() or None, (whom or "").strip() or None,
                    due or None, parent_id or None, now, now, cid))
+    team.sync(cid)
     if project_id != -1:
         set_project(cid, project_id or None, by="director")
     if (due or None) != was.get("due"):

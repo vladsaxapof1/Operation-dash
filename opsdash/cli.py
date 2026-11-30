@@ -19,7 +19,7 @@ import re
 from datetime import date, timedelta
 from pathlib import Path
 
-from opsdash import chat_tasks, config, priorities, records, store, worklog
+from opsdash import chat_tasks, config, priorities, records, store, team, worklog
 
 
 def out(text: str = "") -> None:
@@ -1122,6 +1122,158 @@ def cmd_people(a) -> None:
         out(f"Сохранено: [{pid}] {a.name}")
 
 
+def cmd_team(a) -> None:
+    """Напарник: «Я» и напарник, обмен, общие проекты и задачи, держание и пауза, общие встречи и правила, узел."""
+    from opsdash import pair
+
+    pair.load_extensions()
+    from opsdash import pair_hold, pair_meetings, pair_rules
+
+    try:
+        if a.action in ("me", "partner"):
+            p = team.set_role(a.name, a.action)
+            out(f"{p['name']} — {team.ROLES[a.action]}. Роли пересчитаны у задач: {p['tasks_changed']}")
+        elif a.action == "off":
+            p = team.set_role(a.name, None)
+            out(f"{p['name']}: отметка снята. Роли пересчитаны у задач: {p['tasks_changed']}")
+        elif a.action == "refresh":
+            out(f"Роли пересчитаны у задач: {team.fill()}")
+        elif a.action == "enable":
+            if not a.folder and not a.node:
+                fail("укажите --folder <общая папка> или --node <адрес узла> --token <токен>")
+            r = pair.enable(folder=a.folder or "", node_url=a.node or "", node_token=a.token or "")
+            out(f"Совместная работа включена. Ключ этого PULSE: {r['key']}. Обмен — раз в минуту.")
+        elif a.action == "disable":
+            pair.disable()
+            out("Совместная работа выключена: обмена нет, общие задачи остаются как есть.")
+        elif a.action == "preview":
+            pv = pair.preview()
+            if a.json:
+                return as_json(pv)
+            out("Уйдёт напарнику при следующем обмене:")
+            out(f"  проекты: {', '.join(p['title'] for p in pv['projects']) or 'нет новых'}")
+            out(f"  задачи: {pv['tasks']}" + (f" ({'; '.join(t for t in pv['task_titles'] if t)})" if pv['tasks'] else ""))
+            out(f"  записи хода: {pv['log']}" + (f", из них цитат из личных чатов скрыто: {pv['quotes_hidden']}"
+                                                 if pv['quotes_hidden'] else "") + f"; пункты: {pv['items_n']}")
+            out(f"  встречи: {len(pv['meetings'])}" + (f", с {pv['meetings_since']}" if pv['meetings_since'] else ""))
+            for m in pv["meetings"][:15]:
+                out(f"    {m['started_at'][:10]} {m['title']}")
+            if pv["rules"]:
+                out(f"  правила навыков: {len(pv['rules'])}")
+            out("Не уходят никогда: переписка, почта, черновики, документы, личные встречи.")
+        elif a.action == "folder":
+            from opsdash import pair_folders
+
+            if a.path:
+                f = pair_folders.link(a.project, a.path)
+                out(f"Проект [{a.project}] связан с папкой {f}: метка {pair_folders.MARKER} лежит в ней, напарник "
+                    "найдёт папку у себя, когда Syncthing её принесёт")
+            else:
+                n = pair_folders.discover()
+                out(f"Папки по меткам найдены у проектов: {n}")
+                for c in pair_folders.conflicts():
+                    out(f"  конфликтная копия: {c['path']}")
+        elif a.action == "meetings-since":
+            pair.config.update_settings("team", {"meetings_since": a.date})
+            out(f"Встречи раньше {a.date} по правилу не уходят" if a.date else "Граница по дате снята")
+        elif a.action == "sync":
+            r = pair.sync()
+            out(r.get("skipped") or f"Отправлено: {r['sent']}, применено: {r['applied']}, ждут: {r['waiting']}")
+        elif a.action == "share":
+            on = not a.off
+            if a.project:
+                p = pair.share_project(a.project, on)
+                out(f"Проект [{p['id']}] «{p['title']}»: " + ("общий" if on else "больше не общий"))
+            elif a.task:
+                pair.share_task(a.task, on)
+                out(f"Задача [{a.task}]: " + ("общая" if on else "больше не делимся"))
+            elif a.rule:
+                r = pair_rules.share(a.rule, on)
+                out(f"Правило [{r['id']}]: " + ("общее — напарник включит его после «Да»" if on else "личное"))
+            else:
+                fail("укажите --project, --task или --rule")
+        elif a.action == "claim":
+            st = pair_hold.claim(a.id)
+            out(f"Задача [{a.id}] у вас с {pair_hold._hm(st['since'])}")
+        elif a.action == "release":
+            pair_hold.release(a.id)
+            out(f"Задача [{a.id}] свободна")
+        elif a.action == "ask-pause":
+            st = pair_hold.ask_pause(a.id)
+            out(f"Просьба о паузе ушла: задачу [{a.id}] держит {pair.peer_name(st['holder'])}")
+        elif a.action == "pause":
+            h = {"goal": a.goal, "done": a.done, "stopped_at": a.stopped_at, "next": a.next,
+                 "decisions": a.decisions, "questions": a.questions, "branch": a.branch, "files": a.file or [],
+                 "session": a.session}
+            pair_hold.pause(a.id, h)
+            out(f"Задача [{a.id}] на паузе: блок «Пауза» в ходе задачи, напарник может подхватить")
+        elif a.action == "resume":
+            if a.open:
+                url, path = pair_hold.resume_link(a.id, a.folder or "")
+                from opsdash import agents
+
+                agents.open_url(url)
+                out(f"Открыл Claude Code с промтом подхвата. Полный текст: {path}")
+            else:
+                out(pair_hold.resume_text(a.id))
+        elif a.action == "meeting":
+            if a.rebuild:
+                offer = pair_meetings.rebuild_offer(a.id)
+                if not offer:
+                    fail("запись напарника не полнее той, по которой разобрали")
+                pair_meetings.rebuild(a.id, offer["author"])
+                out(f"Разбор пересобирается по записи {offer['name']}")
+            elif a.link:
+                pair_meetings.link(a.id, a.link)
+                out(f"Встреча {a.id} связана с записью напарника")
+            else:
+                value = {"yes": True, "no": False, "auto": None}[a.shared]
+                pair_meetings.set_shared(a.id, value)
+                out(f"Встреча {a.id}: " + {True: "общая", False: "не делиться", None: "по правилу"}[value])
+        elif a.action == "meetings-ok":
+            pair.config.update_settings("team", {"meetings_ok": a.value == "yes"})
+            out("Расшифровки общих встреч " + ("уходят напарнику" if a.value == "yes" else "напарнику не уходят"))
+        elif a.action == "serve":
+            from opsdash import pair_node
+
+            out(f"Узел PULSE: http://{a.host}:{a.port} (данные — {a.data}). Снаружи — только через HTTPS-прокси.")
+            pair_node.serve(a.data, a.host, a.port)
+        elif a.action == "node-token":
+            from opsdash import pair_node
+
+            token = pair_node.Node(a.data).add_user(a.name)
+            out(f"Токен для «{a.name}» (показывается один раз, на узле хранится только хеш):\n{token}")
+        elif a.action == "node-revoke":
+            from opsdash import pair_node
+
+            out(f"Отключено токенов: {pair_node.Node(a.data).revoke(a.name)}")
+        else:  # status
+            s, ps = team.status(), pair.status()
+            if a.json:
+                return as_json({**s, "pair": ps})
+            out(f"Я: {s['me']['name'] if s['me'] else 'не отмечен (./ops team me --name «имя»)'}")
+            out(f"Напарник: {s['partner']['name'] if s['partner'] else 'не отмечен'}")
+            out(f"Задач: {s['tasks']}, обе роли известны: {s['tasks_both_roles']}, ролей нет: {s['tasks_no_roles']}")
+            if s["partner"]:
+                out(f"Открытых задач с напарником: {s['open_with_partner']}")
+            if ps["enabled"]:
+                where = ps["folder"] if ps["transport"] == "folder" else ps["node_url"]
+                out(f"Обмен: {'папка' if ps['transport'] == 'folder' else 'узел'} {where}, ключ {ps['key']}, "
+                    f"последний — {ps['last_sync'] or 'ещё не было'}")
+                out(f"Общие проекты: {ps['shared_projects']}, общие задачи: {ps['shared_tasks']}, "
+                    f"не отправлено: {ps['not_sent']}, ждут объекта: {ps['waiting']}")
+                if ps["partner"] and ps["partner"].get("last_seen"):
+                    out(f"Напарник на связи: {ps['partner']['last_seen']}, PULSE {ps['partner'].get('version') or '?'}")
+            else:
+                out("Обмен с напарником выключен (./ops team enable --folder … или --node …)")
+    except (ValueError, pair.PairError, pair_hold.HoldError) as e:
+        fail(str(e))
+    except Exception as e:  # noqa: BLE001 — папка, узел: сказать как есть
+        if type(e).__name__ in ("FolderError", "TransportError"):
+            fail(str(e))
+        raise
+
+
 # --- обещания ------------------------------------------------------------------
 
 def _commitment_brief(c: dict, now: int = 0) -> str:
@@ -1326,6 +1478,8 @@ def cmd_commitments(a) -> None:
         if a.json:
             return as_json(c)
         out(_commitment_line(c))
+        if line := team.role_line(c):
+            out(line)
         if c.get("quote"):
             out(f"Цитата: «{c['quote']}»")
         if c.get("note"):
@@ -2487,6 +2641,71 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--kaiten-user", type=int)
     x.add_argument("--notes")
     s.set_defaults(fn=cmd_people)
+
+    s = sub.add_parser("team", help="напарник: «Я», напарник, обмен, общие задачи и встречи, пауза, узел")
+    ms = s.add_subparsers(dest="action", required=True)
+    x = ms.add_parser("status", help="кто отмечен, роли задач, состояние обмена")
+    x.add_argument("--json", action="store_true")
+    for action, text in (("me", "отметить «Я» — владельца этого PULSE"), ("partner", "отметить напарника"),
+                         ("off", "снять отметку")):
+        x = ms.add_parser(action, help=text)
+        x.add_argument("--name", required=True, help="имя, как в «Людях»; нет там — человек будет добавлен")
+    ms.add_parser("refresh", help="пересчитать роли всех задач")
+    x = ms.add_parser("enable", help="включить обмен: общая папка (Syncthing) или командный узел")
+    x.add_argument("--folder", help="общая папка")
+    x.add_argument("--node", help="адрес узла, https://…")
+    x.add_argument("--token", help="токен узла (./ops team node-token на сервере)")
+    ms.add_parser("disable", help="выключить обмен")
+    ms.add_parser("sync", help="обменяться сейчас")
+    x = ms.add_parser("preview", help="что уйдёт напарнику при следующем обмене (без отправки)")
+    x.add_argument("--json", action="store_true")
+    x = ms.add_parser("folder", help="папка общего проекта: связать (--path) или найти по меткам")
+    x.add_argument("--project", type=int)
+    x.add_argument("--path", help="папка проекта на этом компьютере")
+    x = ms.add_parser("meetings-since", help="встречи раньше даты по правилу не уходят (пусто — без границы)")
+    x.add_argument("date", nargs="?", default="", help="YYYY-MM-DD")
+    x = ms.add_parser("share", help="поделиться проектом, задачей или правилом навыка")
+    x.add_argument("--project", type=int)
+    x.add_argument("--task", type=int)
+    x.add_argument("--rule", type=int)
+    x.add_argument("--off", action="store_true", help="перестать делиться")
+    for action, text in (("claim", "занять общую задачу"), ("release", "отпустить общую задачу"),
+                         ("ask-pause", "попросить напарника поставить задачу на паузу")):
+        x = ms.add_parser(action, help=text)
+        x.add_argument("id", type=int)
+    x = ms.add_parser("pause", help="поставить общую задачу на паузу с блоком «Пауза»")
+    x.add_argument("id", type=int)
+    x.add_argument("--done", required=True, help="что сделано")
+    x.add_argument("--next", required=True, help="что дальше")
+    x.add_argument("--stopped-at", default="", help="на чём остановились")
+    x.add_argument("--goal", default="")
+    x.add_argument("--decisions", default="")
+    x.add_argument("--questions", default="")
+    x.add_argument("--branch", default="")
+    x.add_argument("--file", action="append", help="файл вне git (можно несколько раз)")
+    x.add_argument("--session", default="")
+    x = ms.add_parser("resume", help="промт подхвата общей задачи")
+    x.add_argument("id", type=int)
+    x.add_argument("--open", action="store_true", help="открыть Claude Code с этим промтом")
+    x.add_argument("--folder", default="", help="папка проекта для новой сессии")
+    x = ms.add_parser("meeting", help="общая встреча: пометка, связать с записью напарника, пересобрать разбор")
+    x.add_argument("id", help="id встречи")
+    x.add_argument("--shared", choices=["yes", "no", "auto"], default="auto")
+    x.add_argument("--link", help="ключ встречи напарника: это та же встреча")
+    x.add_argument("--rebuild", action="store_true", help="пересобрать разбор по более полной записи напарника")
+    x = ms.add_parser("meetings-ok", help="разрешить отдавать напарнику расшифровки общих встреч")
+    x.add_argument("value", choices=["yes", "no"])
+    x = ms.add_parser("serve", help="запустить командный узел (на сервере)")
+    x.add_argument("--data", required=True, help="папка данных узла")
+    x.add_argument("--host", default="127.0.0.1")
+    x.add_argument("--port", type=int, default=8787)
+    x = ms.add_parser("node-token", help="выдать токен участнику узла")
+    x.add_argument("--data", required=True)
+    x.add_argument("--name", required=True)
+    x = ms.add_parser("node-revoke", help="отключить участника узла")
+    x.add_argument("--data", required=True)
+    x.add_argument("--name", required=True)
+    s.set_defaults(fn=cmd_team)
 
     s = sub.add_parser("commitments", help="обещания и договорённости")
     ms = s.add_subparsers(dest="action", required=True)

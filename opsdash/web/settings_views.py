@@ -20,7 +20,7 @@ TABS = [
     ("mail", "Яндекс Почта"), ("gmail", "Gmail"), ("calendar", "Яндекс Календарь"), ("google_calendar", "Google Календарь"),
     ("imap", "Другая почта"), ("caldav", "Другой календарь"), ("ics_calendar", "Календарь по ссылке"),
     ("kaiten", "Kaiten"), ("recordings", "Записи встреч"), ("knowledge", "Документы"), ("docs", "Документы"),
-    ("office", "Офис"),
+    ("office", "Офис"), ("team", "Совместная работа"),
     ("autonomy", "Автономия"), ("schedule", "Расписание"), ("day", "День"), ("memory", "Память"), ("claude", "Claude"),
     ("chatgpt", "ChatGPT"),
     ("data", "Ваши данные"), ("archive", "Архивные разделы"),
@@ -41,7 +41,8 @@ def settings_menu(settings: dict, catalog: dict) -> list[dict]:
             {"tab": "autonomy", "title": "Автономия"},
             # папки с документами — своим пунктом: в архиве раздела карточки в каталоге нет, а папки нужны Claude
             {"tab": "docs", "title": "Документы", "note": "" if config.section_on("docs", settings) else "в архиве"},
-            {"tab": "office", "title": "Офис"}]
+            {"tab": "office", "title": "Офис"},
+            {"tab": "team", "title": "Совместная работа", "note": "вкл" if settings["team"].get("enabled") else ""}]
     archived = sum(not config.section_on(n, settings) for n in config.SECTIONS)
     menu += [{"sep": True}, {"tab": "data", "title": "Ваши данные"},
              {"tab": "updates", "title": "Обновления", "note": __version__},

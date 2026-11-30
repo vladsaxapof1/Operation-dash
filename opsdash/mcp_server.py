@@ -223,6 +223,66 @@ def task_note(id: int, text: str) -> str:
     return f"Передано в PULSE: в ход задачи [{id}] — после «Да» пользователя."
 
 
+def _team_task(id: int) -> dict:
+    from opsdash import pair, store
+
+    if not pair.enabled():
+        raise ToolError("совместная работа с напарником выключена: держать задачу не нужно")
+    c = store.row("SELECT id, status, held_by, held_since, team_uid FROM commitments WHERE id=?", (int(id),))
+    if not c:
+        raise ToolError(f"нет задачи [{id}]")
+    if c["id"] not in set(pair.shared_task_ids()):
+        raise ToolError(f"задача [{id}] не общая — держать её не нужно")
+    return c
+
+
+def claim(id: int) -> str:
+    """Занять общую задачу перед работой: напарник увидит, что она у вашего агента."""
+    from opsdash import memory, pair
+
+    c = _team_task(id)
+    if c["held_by"] and c["held_by"] != pair.my_key():
+        raise ToolError(f"задачу держит {pair.peer_name(c['held_by'])} с {c['held_since'][:16]} UTC. Не начинай "
+                        "работу: скажи пользователю, он попросит напарника поставить паузу")
+    if c["status"] != "open":
+        raise ToolError(f"задача [{id}] закрыта")
+    memory.inbox_append({"type": "team_hold", "action": "claim", "id": int(id), "session": _session()})
+    return f"Задача [{id}] занята за вами: напарник увидит это при следующем обмене (около минуты)."
+
+
+def pause(id: int, done: str, next: str, stopped_at: str = "", goal: str = "", decisions: str = "",
+          questions: str = "", branch: str = "", files: list | None = None, session: str = "") -> str:
+    """Поставить общую задачу на паузу с блоком «Пауза»: напарник продолжит с этого места."""
+    from opsdash import memory
+
+    _team_task(id)
+    if not (done or "").strip() or not (next or "").strip():
+        raise ToolError("нужны «Сделано» (done) и «Дальше» (next)")
+    handoff = {"goal": goal, "done": done, "stopped_at": stopped_at, "next": next, "decisions": decisions,
+               "questions": questions, "branch": branch, "files": [str(f) for f in (files or [])][:20],
+               "session": session or _session()}
+    memory.inbox_append({"type": "team_hold", "action": "pause", "id": int(id), "handoff": handoff})
+    return (f"Пауза по задаче [{id}] передана в PULSE: блок «Пауза» появится в ходе задачи, файлы уйдут напарнику. "
+            "Проверь, что паспорт проекта обновлён (§2 и §11), а код — в ветке и git push.")
+
+
+def release(id: int) -> str:
+    """Отпустить общую задачу: работа закончена или брошена."""
+    from opsdash import memory
+
+    _team_task(id)
+    memory.inbox_append({"type": "team_hold", "action": "release", "id": int(id)})
+    return f"Задача [{id}] будет свободна через минуту. Результат запиши task_note."
+
+
+def resume(id: int) -> str:
+    """Всё для подхвата общей задачи: суть, последний блок «Пауза», ход, файлы, как работать дальше."""
+    from opsdash import pair_hold
+
+    _team_task(id)
+    return pair_hold.resume_text(int(id))
+
+
 def search(query: str, limit: int = 10) -> str:
     """Короткое имя для recall — прежние сессии зовут его по привычке."""
     return recall(query, budget="high" if int(limit or 10) > 10 else "mid")
@@ -379,6 +439,28 @@ TOOLS: dict[str, tuple] = {
     "projects": (projects, "Проекты: задачи с общим результатом. Без id — список с прогрессом и тем, на ком стоят; "
                  "с id — задачи по шагам: что можно делать сейчас, что ждёт.",
                  _schema({"id": {"type": "integer"}})),
+    "claim": (claim, "Общая задача с напарником: занять её перед работой. Если её держит напарник — ответ скажет об "
+              "этом, тогда не начинай работу.",
+              _schema({"id": {"type": "integer", "description": "id задачи"}}, ("id",)), False),
+    "pause": (pause, "Общая задача: поставить на паузу с блоком «Пауза», чтобы напарник продолжил с этого места. "
+              "До вызова: обнови паспорт проекта about project.md (§2 «Текущее состояние» и строку в §11), код — в "
+              "ветку и git push. Пути — от корня проекта.",
+              _schema({"id": {"type": "integer"}, "done": {"type": "string", "description": "что сделано"},
+                       "next": {"type": "string", "description": "следующие шаги по порядку"},
+                       "stopped_at": {"type": "string", "description": "последнее действие и его результат"},
+                       "goal": {"type": "string", "description": "что нужно получить в итоге"},
+                       "decisions": {"type": "string", "description": "что выбрали по ходу и почему"},
+                       "questions": {"type": "string", "description": "что не решено и у кого спросить"},
+                       "branch": {"type": "string", "description": "ветка git с работой"},
+                       "files": {"type": "array", "items": {"type": "string"},
+                                 "description": "файлы вне git (полные пути): уйдут напарнику"},
+                       "session": {"type": "string", "description": "номер сессии"}}, ("id", "done", "next")),
+              False),
+    "resume": (resume, "Общая задача: всё для подхвата — суть, последний блок «Пауза», ход, файлы и как работать "
+               "дальше. Бери перед продолжением чужой работы.",
+               _schema({"id": {"type": "integer"}}, ("id",))),
+    "release": (release, "Общая задача: отпустить, когда работа закончена или брошена.",
+                _schema({"id": {"type": "integer"}}, ("id",)), False),
 }
 
 

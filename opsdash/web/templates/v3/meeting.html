@@ -27,6 +27,8 @@
       <button type="button" class="m3-ib" data-reveal="rename" title="Переименовать" aria-label="Переименовать встречу">{{ icons.icon('edit', 18) }}</button>
       <span class="d3-tag {{ st[1] }}" data-meeting-status="{{ m.id }}">{{ queue_note or st[0] }}{% if m.status in ('transcribing', 'paused') and m.progress %} {{ pct }}%{% endif %}</span>
       {% if m.private %}<span class="d3-tag neu" title="Не находится в «Вспомнить», не даёт фактов, не видна агентам">личная</span>{% endif %}
+      {% set tmm = team_meeting(m) %}{% set tpt = team_partner() %}
+      {% if tmm and tpt and not m.private %}<span class="d3-tag {{ 'team' if tmm.shared else 'neu' }}" title="{{ 'Расшифровка и разбор есть и у напарника' if tmm.shared else 'Напарнику не уходит' }}">{{ 'от напарника' if tmm.from_partner else ('общая' if tmm.shared else 'только у вас') }}</span>{% endif %}
     </div>
     <form class="m3-rename" id="rename" method="post" action="/meetings/{{ m.id }}/title" hidden><input type="text" name="title" value="{{ m.title }}" aria-label="Название встречи"><button class="btn sm primary">Сохранить</button></form>
     <p class="sub">{{ m.started_at | local('%d.%m, %H:%M') }}{% if m.duration_sec %} · {{ (m.duration_sec / 60) | round | int }} мин{% endif %}
@@ -39,6 +41,9 @@
     {% call ui.menu('Ещё о встрече') %}
       <form method="post" action="/meetings/{{ m.id }}/rerun"><input type="hidden" name="step" value="process"><button class="menu-i" {{ 'disabled' if in_queue or not transcript }}>Разобрать заново</button></form>
       <form method="post" action="/meetings/{{ m.id }}/rerun" data-confirm="Расшифровать запись заново? Это может занять время."><input type="hidden" name="step" value="transcribe"><button class="menu-i" {{ 'disabled' if in_queue or recording.size is none }}{% if recording.size is none %} title="Файла записи больше нет"{% endif %}>Расшифровать заново</button></form>
+      {% if tmm and tpt and not m.private and not tmm.from_partner %}
+      <form method="post" action="/team/meeting/{{ m.id }}/shared"><input type="hidden" name="value" value="{{ 'no' if tmm.shared else 'yes' }}"><button class="menu-i">{{ 'Оставить только у себя' if tmm.shared else 'Сделать общей' }}</button></form>
+      {% endif %}
       <form method="post" action="/meetings/{{ m.id }}/private"{% if not m.private %} data-confirm="Отметить встречу личной? Она уйдёт из поиска «Вспомнить», памяти PULSE и не будет видна агентам. Задачи с неё останутся."{% endif %}><input type="hidden" name="on" value="{{ '0' if m.private else '1' }}"><button class="menu-i">{{ 'Это рабочая встреча' if m.private else 'Личная встреча, не запоминать' }}</button></form>
       {% if recording.size is not none and transcript and not in_queue %}
       <form method="post" action="/meetings/{{ m.id }}/delete" data-confirm="Удалить файл записи «{{ recording.name }}» ({{ recording.size | size }}) с диска? Расшифровка, разбор и задачи останутся, но расшифровать встречу заново будет нельзя."><input type="hidden" name="what" value="recording"><button class="menu-i m3-mi">Удалить только запись<span class="muted small">{{ recording.size | size }}</span></button></form>
@@ -55,6 +60,23 @@
     {% endcall %}
   </div>
 </div>
+
+{#- напарник: записи встречи у обоих, какая основная, предложение пересобрать разбор, «та же встреча?» #}
+{% if tmm and tpt and (tmm.copies or tmm.rebuild or request.query_params.get('team_link')) %}
+<section class="team-meet" aria-label="Записи встречи">
+  <span class="team-ini" aria-hidden="true">{{ tpt.initial }}</span>
+  <div class="team-b">
+    {% if tmm.copies %}<b>Записи:</b> {% for c in tmm.copies %}{{ 'ваша' if c.mine else c.name }} {{ c.min }} мин{% if c.primary %} <span class="d3-tag neu">основная</span>{% endif %}{{ ' · ' if not loop.last }}{% endfor %}{% endif %}
+    {% if tmm.rebuild %}<span class="muted small">{{ 'Ваша запись' if tmm.rebuild.name == 'вы' else 'Запись напарника' }} полнее на {{ (tmm.rebuild.gain * 100) | round | int }}%: разбор можно пересобрать по ней, на вашей подписке</span>{% endif %}
+    {% if request.query_params.get('team_link') %}<span class="muted small">Время и участники совпадают с записью напарника. Если это одна встреча, PULSE будет хранить один разбор</span>{% endif %}
+  </div>
+  <div class="team-acts">
+    {% if tmm.rebuild %}<form class="inline" method="post" action="/team/meeting/{{ m.id }}/rebuild"><button class="btn sm primary">Пересобрать разбор</button></form>{% endif %}
+    {% if request.query_params.get('team_link') %}<form class="inline" method="post" action="/team/meeting/{{ m.id }}/link"><input type="hidden" name="key" value="{{ request.query_params.get('team_link') }}"><button class="btn sm primary">Объединить</button></form>{% endif %}
+    {% for c in tmm.copies if not c.primary %}<form class="inline" method="post" action="/team/meeting/{{ m.id }}/transcript"><input type="hidden" name="author" value="{{ c.author }}"><button class="btn sm ghost" title="Показывать и искать по этой расшифровке; метки времени в разборе относятся к основной">Расшифровка: {{ 'ваша' if c.mine else c.name }}</button></form>{% endfor %}
+  </div>
+</section>
+{% endif %}
 
 {#- плашка состояния: расшифровка (пауза, «Продолжить», «Остановить»), остановлена, идёт разбор, ошибка #}
 {% if in_queue %}

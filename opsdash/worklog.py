@@ -21,13 +21,14 @@ from datetime import datetime, timedelta, timezone
 
 from opsdash import config, store
 
-KINDS = ("note", "update", "ask", "event")
+KINDS = ("note", "update", "ask", "event", "handoff")  # handoff — блок «Пауза» напарника (opsdash.pair_hold)
 MESSAGE_SOURCES = ("telegram", "ymessenger", "pachca", "slack", "mail")
 SOURCES = (*MESSAGE_SOURCES, "meeting", "kaiten", "agent", "manual")
 TEXT_MAX = 1500
 SOURCE_NAMES = {"telegram": "Telegram", "ymessenger": "Я.Мессенджер", "pachca": "Пачка", "slack": "Slack", "mail": "Почта",
                 "kaiten": "Kaiten", "agent": "сессия агента"}
-KIND_FOR_CLAUDE = {"note": "комментарий директора", "update": "", "ask": "спросили, ждём ответа", "event": "событие"}
+KIND_FOR_CLAUDE = {"note": "комментарий директора", "update": "", "ask": "спросили, ждём ответа", "event": "событие",
+                   "handoff": "пауза напарника"}
 
 _TIMECODE = re.compile(r"\[(\d{1,2}):(\d{2})(?::(\d{2}))?\]")
 
@@ -257,6 +258,16 @@ def entries(task_ids: list[int], extra: list[dict] = ()) -> dict[int, list[dict]
     return out
 
 
+def _my_key() -> str:
+    return config.load_settings()["team"].get("key") or ""
+
+
+def _peer(key: str | None) -> str:
+    from opsdash import pair
+
+    return pair.peer_name(key) or "напарника"
+
+
 def _label(r: dict, msgs: dict, meets: dict) -> None:
     st, ref = r["source_type"], r["source_ref"]
     r["msg"] = None
@@ -278,6 +289,14 @@ def _label(r: dict, msgs: dict, meets: dict) -> None:
         r["src"] = "добавлена вручную"
     else:
         r["src"] = {"director": "вы", "claude": "Claude", "pulse": "PULSE"}.get(r["author"], "")
+    # напарник (opsdash.pair): запись пришла из его PULSE — подписываем его именем; задача пришла от него
+    author = r.get("team_author")
+    if st == "team" and r["kind"] == "origin":
+        r["src"] = f"напарник: {_peer(r.get('source_ref'))}"
+    elif author and author != _my_key():
+        who = _peer(author)
+        r["src"] = who + (" · Claude" if r.get("author") == "claude" else "") + (
+            f" · {r['src']}" if r.get("src") and r["src"] not in ("вы", "Claude", "PULSE") else "")
     r["when"] = store.local(r["at"], "%d.%m %H:%M")
     r["day"] = store.local(r["at"], "%d.%m")
 
@@ -297,6 +316,10 @@ def current(log: list[dict]) -> dict | None:
             continue
         now = dict(e)
         now["waiting"] = None
+        if e["kind"] == "handoff":  # блок «Пауза» целиком — в окне задачи; здесь первая строка и «Дальше»
+            lines = (e["text"] or "").splitlines()
+            nxt = next((ln for ln in lines if ln.startswith("Дальше:")), "")
+            now["text"] = ". ".join(filter(None, (lines[0] if lines else "", nxt)))
         if e["kind"] == "ask":
             dt = store.parse_ts(e["at"])
             days = (config.now().date() - dt.astimezone(config.tz()).date()).days if dt else 0

@@ -23,6 +23,17 @@
     </details>
     {% else %}<a class="btn" href="/settings?tab=office">Выбрать папки</a>{% endif %}
   </div>
+  {#- напарник: его агенты по общим задачам — работают и на паузе (по операциям держания, журналы его сессий здесь не видны) #}
+  {% set to = team_office() %}
+  {% if to and (to.working or to.paused) %}
+  <section class="team-office" aria-label="Агенты напарника">
+    <span class="team-ini" aria-hidden="true">{{ to.partner.initial }}</span>
+    <div class="team-b"><b>Агенты напарника:</b>
+      {% if to.working %}{{ to.working | length }} {{ plural(to.working | length, 'работает', 'работают', 'работают') }}{% endif %}{% if to.working and to.paused %}, {% endif %}{% if to.paused %}{{ to.paused | length }} на паузе{% endif %}
+      <span class="team-list">{% for c in to.working + to.paused %}<a href="/commitments?task={{ c.id }}" title="{{ 'на паузе: можно продолжить' if c.paused_at and not c.held_by else 'в работе' }}">{{ c.title or c.what | truncate(60) }}</a>{% endfor %}</span>
+    </div>
+  </section>
+  {% endif %}
   <div data-office data-live="/office/live{{ ('?p=' ~ (b.project | urlencode)) if b.project }}">{% include "_office_body.html" %}</div>
 </div>
 {% endblock %}
