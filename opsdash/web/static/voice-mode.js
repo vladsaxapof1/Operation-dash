@@ -3,8 +3,11 @@
 // с пометкой «голосом» уходит в тот же «Спросить» (/api/ask/voice/turn) → ответ Claude читаем по ходу
 // (/api/ask/<чат>/live) и озвучиваем по готовым предложениям (/api/ask/speak, Silero) → снова слушаем.
 // Звук играем через Web Audio, а не <audio>: политика безопасности страницы не пускает blob: в media-src.
+// Шар из частиц (voice-orb.js, WebGL) грузится при первом открытии; нет WebGL или он потерян — остаётся простой круг.
+// Реплики появляются перебором символов «01·-_/», как в голосовом интервьюере codos.
 (function () {
   "use strict";
+  var VER = ((document.currentScript && document.currentScript.src) || "").split("?v=")[1] || "";
   var openBtn = document.querySelector("[data-voice-open]");
   var box = document.querySelector("[data-voice-mode]");
   if (!openBtn || !box) return;
@@ -17,10 +20,118 @@
   var reduced = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
   var vm = null;  // текущий разговор
 
+  // ---------- текст перебором символов ----------
+  // Открытые буквы стоят на месте, следующие за ними (не больше AHEAD) мигают символами GLYPHS. Новый текст
+  // раскрывается за DUR мс; ответ приходит кусками — каждый кусок дописывается за те же DUR мс, не ломая уже открытое
+  var GLYPHS = "01·-_/", AHEAD = 16, DUR = 900;
+  var Scramble = function (el) {
+    this.el = el; this.text = ""; this.shown = 0; this.rate = 0; this.raf = 0;
+    this.done = document.createTextNode(""); this.noise = document.createElement("span");
+    this.noise.className = "vm-noise";
+    this.noise.setAttribute("aria-hidden", "true");
+  };
+  Scramble.prototype.set = function (text, dur) {
+    text = text || "";
+    if (text === this.text) return;
+    var keep = this.text && text.indexOf(this.text.slice(0, Math.floor(this.shown))) === 0;
+    if (!keep) this.shown = 0;
+    this.text = text;
+    if (reduced || !text) { this.shown = text.length; this.paint(0); return; }
+    this.rate = Math.max(0.03, (text.length - this.shown) / (dur || DUR));  // букв в мс, не медленнее 30 в секунду
+    if (this.el.firstChild !== this.done) { this.el.textContent = ""; this.el.appendChild(this.done); this.el.appendChild(this.noise); }
+    if (!this.raf) { var self = this; this.last = performance.now(); this.raf = requestAnimationFrame(function (t) { self.step(t); }); }
+  };
+  Scramble.prototype.step = function (now) {
+    var self = this;
+    this.shown = Math.min(this.text.length, this.shown + (now - this.last) * this.rate);
+    this.last = now;
+    this.paint(now);
+    this.raf = this.shown < this.text.length ? requestAnimationFrame(function (t) { self.step(t); }) : 0;
+  };
+  Scramble.prototype.paint = function (now) {
+    var n = Math.floor(this.shown), t = this.text;
+    if (n >= t.length) { cancelAnimationFrame(this.raf); this.raf = 0; this.el.textContent = t; return; }
+    var tail = "", end = Math.min(t.length, n + AHEAD);
+    for (var i = n; i < end; i++) {
+      var c = t[i];
+      tail += /\s/.test(c) ? c : GLYPHS[Math.floor(now / 40 * (i + 1)) % GLYPHS.length];
+    }
+    this.done.data = t.slice(0, n);
+    this.noise.textContent = tail;
+    this.el.setAttribute("aria-label", t);
+  };
+  Scramble.prototype.clear = function () {
+    cancelAnimationFrame(this.raf); this.raf = 0; this.text = ""; this.shown = 0; this.el.textContent = "";
+    this.el.removeAttribute("aria-label");
+  };
+  var stateTx = new Scramble(stateEl), qTx = new Scramble(qEl), aTx = new Scramble(aEl);
+
+  // ---------- шар из частиц ----------
+  // два вида на выбор (переключатель в углу окна, выбор помнит браузер): «Шар» — частицы на WebGL (voice-orb.js),
+  // «Сеть» — узлы и импульсы, как память PULSE (voice-net.js, canvas 2D). Интерфейс у обоих один: theme, reset, frame, destroy
+  var VIEWS = { orb: "/static/voice-orb.js", net: "/static/voice-net.js" };
+  var viewBtns = box.querySelectorAll("[data-voice-view]");
+  var view = "orb";
+  try { if (VIEWS[localStorage.getItem("pulse-voice-view")]) view = localStorage.getItem("pulse-voice-view"); } catch (e) { /* без хранилища */ }
+  var orbJob = null, orbObj = null, glDead = false;
+  var orbDark = function () {  // тёмная ли страница — по яркости фона: на тёмной шар светлый, на светлой тёмный
+    var m = (getComputedStyle(document.body).backgroundColor || "").match(/\d+(\.\d+)?/g) || [255, 255, 255];
+    return (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) < 128;
+  };
+  var orbDrop = function () {
+    box.classList.remove("gl");
+    if (orbObj) { try { orbObj.destroy(); } catch (e) { /* уже */ } }
+    orbObj = null;
+    orbJob = null;
+  };
+  var orbFallback = function () {  // WebGL потерян: до перезагрузки страницы шар не рисуем — простой круг
+    glDead = true;
+    orbDrop();
+  };
+  var orbLoad = function () {
+    if (orbJob) return orbJob;
+    if (view === "orb" && glDead) return Promise.resolve(null);
+    var want = view;
+    orbJob = import(VIEWS[want] + "?v=" + VER).then(function (mod) {
+      if (want !== view) return null;
+      orbObj = mod.createOrb(orb, { reduced: reduced, onLost: orbFallback });
+      return orbObj;
+    }).catch(function () { orbObj = null; return null; });
+    return orbJob;
+  };
+  var orbShow = function (d) {  // загрузить вид и показать, если разговор ещё открыт
+    orbLoad().then(function (o) {
+      if (!o || vm !== d || orbObj !== o) return;
+      o.theme(orbDark());
+      o.reset();
+      box.classList.add("gl");
+    });
+  };
+  var markView = function () {
+    for (var i = 0; i < viewBtns.length; i++) viewBtns[i].setAttribute("aria-pressed", viewBtns[i].dataset.voiceView === view ? "true" : "false");
+  };
+  markView();
+  for (var vi = 0; vi < viewBtns.length; vi++) viewBtns[vi].addEventListener("click", function (e) {
+    var next = e.currentTarget.dataset.voiceView;
+    if (next === view || !VIEWS[next]) return;
+    view = next;
+    try { localStorage.setItem("pulse-voice-view", view); } catch (err) { /* без хранилища */ }
+    markView();
+    orbDrop();
+    if (vm) orbShow(vm);
+  });
+
+  var rms = function (an, buf) {
+    an.getFloatTimeDomainData(buf);
+    var sum = 0;
+    for (var i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+    return Math.sqrt(sum / buf.length);
+  };
+
   var setState = function (s, step) {
     vm.state = s;
     box.dataset.state = s;
-    stateEl.textContent = LABELS[s];
+    stateTx.set(LABELS[s], 420);
     stepEl.textContent = step || "";
     if (s === "listen") hint.textContent = "Говорите. Нажмите на круг, чтобы перебить ответ";
     hint.classList.remove("bad");
@@ -50,19 +161,20 @@
     return new Blob([view], { type: "audio/wav" });
   };
 
-  // ---------- круг: громкость → размер, сглаженно (без рывков, но без запаздывания) ----------
-  var tick = function () {
+  // ---------- шар и круг: громкость каждый кадр ----------
+  // input — голос директора (AnalyserNode на микрофоне, за вычетом шума комнаты), output — голос ответа
+  // (AnalyserNode на озвучке), thinking — ждём распознавание или ответ Claude
+  var tick = function (now) {
     if (!vm) return;
-    var target = 0;
-    if (vm.state === "listen" || vm.state === "hear") target = Math.min(1, vm.micLevel * 9);
-    else if (vm.state === "speak" && vm.analyser) {
-      vm.analyser.getFloatTimeDomainData(vm.abuf);
-      var sum = 0;
-      for (var i = 0; i < vm.abuf.length; i++) sum += vm.abuf[i] * vm.abuf[i];
-      target = Math.min(1, Math.sqrt(sum / vm.abuf.length) * 5);
-    }
+    var input = 0, output = 0;
+    if (vm.state === "listen" && vm.micAn) input = Math.min(1, Math.max(0, rms(vm.micAn, vm.mbuf) - vm.floor * 2) * 6);
+    if (vm.state === "speak") output = Math.min(1, rms(vm.analyser, vm.abuf) * 4);
+    var target = Math.max(Math.min(1, input * 1.5), output);
     vm.lvl += (target - vm.lvl) * (target > vm.lvl ? 0.35 : 0.12);  // быстро вверх, мягко вниз
-    if (!reduced) core.style.setProperty("--lvl", vm.lvl.toFixed(3));
+    if (orbObj) {
+      try { orbObj.frame(now, { input: input, output: output, thinking: vm.state === "think" ? 1 : vm.state === "hear" ? 0.6 : 0 }); }
+      catch (e) { orbFallback(); }
+    } else if (!reduced) core.style.setProperty("--lvl", vm.lvl.toFixed(3));
     vm.frame = requestAnimationFrame(tick);
   };
 
@@ -117,8 +229,8 @@
   var ask = function (text) {
     var d = vm, turn = { id: ++d.turns, said: 0, prefix: "", done: false, spoke: false, filler: false };
     d.turn = turn;
-    qEl.textContent = text;
-    aEl.textContent = "";
+    qTx.set(text);
+    aTx.clear();
     setState("think");
     post("/api/ask/voice/turn", { text: text, chat_id: d.chat || "" }).then(function (res) {
       if (vm !== d || d.turn !== turn) return;
@@ -149,7 +261,11 @@
       if (!res.running && rest.slice(last).trim()) { say(rest.slice(last)); last = rest.length; }
       turn.said += last;
       turn.prefix = text.slice(0, turn.said);
-      if (text.trim()) aEl.textContent = text;
+      if (text.trim()) {
+        var pinned = aEl.scrollHeight - aEl.scrollTop - aEl.clientHeight < 24;  // читатель не листал вверх — держим низ
+        aTx.set(text);
+        if (pinned) aEl.scrollTop = aEl.scrollHeight;
+      }
       if (res.running) { turn.timer = setTimeout(function () { poll(turn); }, POLL); return; }
       turn.done = true;
       if (res.status === "failed") { say("Не получилось ответить."); fail("Ответ не получился. Подробности в чате"); }
@@ -225,12 +341,13 @@
            playing: false, source: null, lvl: 0, micLevel: 0, turns: 0, turn: null, closing: false,
            floor: 0.005, preroll: [], prerollSec: 0, phrase: null };
     if (box.showModal) box.showModal(); else box.setAttribute("open", "");
-    qEl.textContent = ""; aEl.textContent = "";
+    qTx.clear(); aTx.clear();
     setState("listen");
-    stateEl.textContent = "Включаю микрофон";
+    stateTx.set("Включаю микрофон", 420);
     requestAnimationFrame(function () { box.classList.add("in"); });
     vm.frame = requestAnimationFrame(tick);
     var d = vm;
+    orbShow(d);
     navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
       if (vm !== d || d.closing) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
       var ctx, source;
@@ -238,6 +355,10 @@
       catch (e) { if (ctx) ctx.close(); ctx = new AudioContext(); source = ctx.createMediaStreamSource(stream); }
       if (ctx.state === "suspended") ctx.resume();
       d.stream = stream; d.ctx = ctx; d.rate = ctx.sampleRate;
+      d.micAn = ctx.createAnalyser();
+      d.micAn.fftSize = 1024;
+      d.mbuf = new Float32Array(d.micAn.fftSize);
+      source.connect(d.micAn);
       setState("listen");
       var connect = function (node) { source.connect(node); node.connect(ctx.destination); };
       var legacy = function () {
@@ -251,7 +372,7 @@
         node.port.onmessage = function (e) { onFrame(e.data); };
         connect(node);
       }).catch(legacy);
-    }).catch(function () { fail("Нет доступа к микрофону: разрешите его в браузере"); stateEl.textContent = "Микрофон выключен"; });
+    }).catch(function () { fail("Нет доступа к микрофону: разрешите его в браузере"); stateTx.set("Микрофон выключен", 420); });
   };
 
   var close = function (leaving) {

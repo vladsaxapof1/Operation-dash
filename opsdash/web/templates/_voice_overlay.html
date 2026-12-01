@@ -4,6 +4,9 @@
 <dialog class="vm" data-voice-mode data-chat="{{ chat.id if chat else '' }}" aria-label="Разговор голосом">
   <button type="button" class="vm-close" data-voice-close aria-label="Закончить разговор" title="Закончить (Esc)">
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div class="vm-views" role="group" aria-label="Вид">
+    <button type="button" data-voice-view="orb" aria-pressed="true">Шар</button><button type="button" data-voice-view="net" aria-pressed="false">Сеть</button>
+  </div>
   <div class="vm-stage">
     <button type="button" class="vm-orb" data-voice-orb aria-label="Перебить"><span class="vm-core" data-voice-core></span><span class="vm-ring"></span></button>
     <div class="vm-state" data-voice-state aria-live="polite">Слушаю</div>

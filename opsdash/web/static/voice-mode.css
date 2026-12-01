@@ -1,5 +1,6 @@
 /* Голосовой режим «Спросить» (templates/_voice_overlay.html, voice-mode.js). Цвета — токены темы PULSE (v3 и
-   классическая), поэтому файл не привязан к body.d3. Состояние окна — data-state: listen | hear | think | speak */
+   классическая), поэтому файл не привязан к body.d3. Состояние окна — data-state: listen | hear | think | speak.
+   .gl — шар из частиц загрузился (voice-orb.js, WebGL); без него остаётся простой круг */
 
 .vm { position: fixed; inset: 0; z-index: 100000; box-sizing: border-box; padding: 24px 16px 28px;
   display: grid; grid-template-rows: 1fr auto auto; justify-items: center; gap: 24px;
@@ -17,12 +18,23 @@ dialog.vm::backdrop { background: transparent; }
 .vm-close:hover { color: var(--text); }
 .vm-close:active { transform: scale(.94); }
 
+/* вид: «Шар» или «Сеть» — сегменты, как переключатели видов в PULSE */
+.vm-views { position: absolute; top: 16px; left: 16px; display: flex; padding: 2px; gap: 2px; border-radius: 10px;
+  border: 1px solid var(--line-strong, var(--line)); background: var(--panel, transparent); }
+.vm-views button { height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
+  font: inherit; font-size: 14px; cursor: pointer; }
+.vm-views button:hover { color: var(--text); }
+.vm-views button[aria-pressed="true"] { background: var(--accent-soft, var(--panel-2)); color: var(--accent, var(--text)); font-weight: 600; }
+.vm-views button:active { transform: scale(.97); }
+.vm-views button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
 .vm-stage { align-self: end; display: flex; flex-direction: column; align-items: center; gap: 14px;
   transform: scale(.96); transition: transform 320ms cubic-bezier(.2, .9, .3, 1); }
 .vm.in .vm-stage { transform: none; }
 
-/* круг: ядро тянется за громкостью (--lvl ставит voice-mode.js каждый кадр), кольцо крутится, пока ответ готовится */
-.vm-orb { position: relative; width: 176px; height: 176px; padding: 0; border: 0; border-radius: 50%; background: transparent;
+/* круг: ядро тянется за громкостью (--lvl ставит voice-mode.js каждый кадр), кольцо крутится, пока ответ готовится.
+   С WebGL на месте круга шар из частиц (canvas.vm-gl); размер — главный объект окна */
+.vm-orb { position: relative; width: clamp(220px, min(46vh, 72vw), 440px); aspect-ratio: 1; height: auto; padding: 0; border: 0; border-radius: 50%; background: transparent;
   cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .vm-orb:focus-visible { outline: 3px solid var(--acc-line-2, var(--accent)); outline-offset: 6px; }
 .vm-core { position: absolute; inset: 22px; border-radius: 50%; background: var(--panel-2);
@@ -31,6 +43,13 @@ dialog.vm::backdrop { background: transparent; }
 .vm-ring { position: absolute; inset: 8px; border-radius: 50%; border: 2px solid transparent; opacity: 0;
   transition: opacity 200ms ease; }
 .vm-orb:active .vm-core { transform: scale(calc(.96 + var(--lvl, 0) * .28)); }
+.vm-core { inset: 26%; }
+.vm-ring { inset: 22%; }
+.vm-gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transform: scale(.9);
+  transition: opacity 500ms ease-out, transform 700ms cubic-bezier(.22, 1, .36, 1); pointer-events: none; }
+.vm.gl .vm-gl { opacity: 1; transform: none; }
+.vm.gl .vm-core, .vm.gl .vm-ring { display: none; }
+.vm.gl .vm-orb:active .vm-gl { transform: scale(.97); transition-duration: 100ms; }
 
 .vm[data-state="listen"] .vm-core { background: var(--panel-2); }
 .vm[data-state="hear"] .vm-core { background: var(--panel-3, var(--panel-2)); box-shadow: inset 0 0 0 1px var(--acc-line-2, var(--accent)); }
@@ -40,7 +59,10 @@ dialog.vm::backdrop { background: transparent; }
 .vm[data-state="speak"] .vm-core { background: var(--accent); box-shadow: none; }
 @keyframes vm-spin { to { transform: rotate(360deg); } }
 
-.vm-state { font-size: 15px; font-weight: 600; color: var(--text); letter-spacing: .01em; }
+.vm-state { font-size: 15px; font-weight: 600; color: var(--text); letter-spacing: .01em; min-height: 1.4em; }
+.vm.gl .vm-stage { gap: 6px; }
+/* ещё не открытые буквы — символы перебора, бледнее текста */
+.vm-noise { color: var(--cap, var(--muted)); opacity: .8; }
 .vm-step { min-height: 18px; font-size: 13px; color: var(--cap); text-align: center; max-width: 520px; }
 
 .vm-talk { width: 100%; max-width: 620px; display: flex; flex-direction: column; gap: 10px; text-align: center; }
@@ -55,12 +77,13 @@ dialog.vm::backdrop { background: transparent; }
 
 @media (max-width: 640px) {
   .vm { gap: 18px; padding-top: 72px; }
-  .vm-orb { width: 140px; height: 140px; }
+  .vm-orb { width: clamp(200px, min(40vh, 78vw), 320px); }
   .vm-a { font-size: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .vm, .vm-stage { transition: opacity 160ms ease; transform: none; }
   .vm-core { transform: none !important; }
+  .vm-gl { transition: opacity 200ms ease; transform: none !important; }
   .vm[data-state="think"] .vm-ring { animation: none; border-color: var(--accent); opacity: .5; }
 }
 @media (prefers-reduced-transparency: reduce) {
