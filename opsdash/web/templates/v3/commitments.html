@@ -277,6 +277,14 @@
       <span class="grow"></span>
       {% if key != 'done' %}<a class="ibtn ghost" href="?view=board&add={{ key }}#add" data-dlg-open="add-dlg" data-add-dir="{{ key }}" title="Добавить в «{{ title }}»" aria-label="Добавить в «{{ title }}»">{{ icons.icon('plus', 16) }}</a>{% endif %}
     </div>
+    {% if key == 'done' and col %}
+    {#- кто закрыл задачи колонки: вы сами, по вашему «Да» на подсказку PULSE, PULSE сам (opsdash.autonomy) #}
+    {% set n_yes = col | selectattr('closed_by', 'equalto', 'yes') | list | length %}{% set n_auto = col | selectattr('closed_by', 'equalto', 'auto') | list | length %}{% set n_self = (col | length) - n_yes - n_auto %}
+    <a class="t3-done-by" href="/settings?tab=autonomy" title="Кто закрыл задачи колонки: вы сами, вы по подсказке PULSE или PULSE сам. Что доверить PULSE — Настройки → Автономия">
+      <span class="bar" aria-hidden="true">{% for k, n in [('self', n_self), ('yes', n_yes), ('auto', n_auto)] if n %}<i class="{{ k }}" style="flex-grow: {{ n }}"></i>{% endfor %}</span>
+      <span class="tx">вы сами {{ n_self }} · по подсказке PULSE {{ n_yes }} · PULSE сам {{ n_auto }}</span>
+    </a>
+    {% endif %}
     {% set far = col | selectattr('later') | list %}
     {% if piles and key in piles %}
     {#- «Стопки»: задачи одного проекта лежат одной стопкой на месте самой верхней из них (opsdash.projects.stack) #}

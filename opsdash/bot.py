@@ -378,7 +378,8 @@ def handle_callback(bot: Bot, cq: dict, chat_id: str) -> None:
         if p:
             bot.send(chat_id, f"{e(p['title'])}\n{e(proposals.result_text(p))}")
         _refresh_buttons(bot, cq)
-        if p and parts[1] == "r" and p["status"] == "rejected":  # «Нет» — почему? (MOD-3); можно не отвечать
+        # «Нет» — почему? (MOD-3); можно не отвечать. «Доверить?» — не урок навыку: не спрашиваем
+        if p and parts[1] == "r" and p["status"] == "rejected" and p["kind"] != "autonomy.on":
             from opsdash import skills
 
             bot.send(chat_id, "«Нет» — почему? Так PULSE поймёт, что предлагать не стоит.",

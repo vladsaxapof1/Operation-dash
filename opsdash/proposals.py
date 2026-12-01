@@ -42,6 +42,7 @@ KINDS = {
     "team.rule": "Общее правило напарника для навыка",
     "team.same": "Та же задача, что у напарника",
     "team.same_project": "Тот же проект, что у напарника",
+    "autonomy.on": "Доверить действие PULSE",
 }
 
 # надпись на кнопке подтверждения — что произойдёт, а не просто «Да»
@@ -69,6 +70,7 @@ ACTIONS = {
     "team.rule": "Включить правило",
     "team.same": "Связать",
     "team.same_project": "Связать",
+    "autonomy.on": "Доверить",
 }
 
 
@@ -110,10 +112,13 @@ def _create(kind: str, title: str, payload: dict, *, autonomy_key: str, reason: 
     if dup:
         return get(dup["id"])
     job, model, skill_ver = _origin()
+    # действие из «Автономии»: по нему считается доля принятых и предложение доверить его PULSE (opsdash.autonomy)
+    akey = autonomy_key if autonomy_key in config.DEFAULTS["autonomy"] else None
     pid = store.execute(
-        """INSERT INTO proposals(kind, title, payload, reason, source_ref, batch, status, created, job, model, skill_ver)
-           VALUES(?,?,?,?,?,?,'pending',?,?,?,?)""",
-        (kind, title, store.json_col(payload), reason, source_ref, batch, store.utcnow(), job, model, skill_ver),
+        """INSERT INTO proposals(kind, title, payload, reason, source_ref, batch, status, created, job, model, skill_ver,
+                                 akey)
+           VALUES(?,?,?,?,?,?,'pending',?,?,?,?,?)""",
+        (kind, title, store.json_col(payload), reason, source_ref, batch, store.utcnow(), job, model, skill_ver, akey),
     )
     settings = config.load_settings()
     if settings["autonomy"].get(autonomy_key) == "auto":
@@ -310,6 +315,18 @@ def propose_task_done(*, commitment_id: int, quote: str | None = None, batch: st
     label = label or f"Закрыть задачу «{records.headline(c)}» ({records.route(c)}) — похоже, выполнена"
     return _create("task.done", label, payload, autonomy_key="task_done", reason=reason.strip(),
                    source_ref=source_ref, batch=batch)
+
+
+def propose_autonomy(*, key: str, reason: str, stats: dict | None = None) -> dict:
+    """Действие, которое директор почти всегда подтверждает, — доверить PULSE: «Да» включает «Сам» в «Автономии»
+    (opsdash.autonomy). Само себя не выполняет ни в каком режиме: autonomy_key вне настроек."""
+    from opsdash import autonomy
+
+    if key not in autonomy.KEYS:
+        raise ProposalError(f"Нет такого действия автономии: {key}")
+    payload = {"key": key, **{k: (stats or {}).get(k) for k in ("yes", "no", "decided")}}
+    return _create("autonomy.on", f"Пусть PULSE сам {autonomy.DOING[key]}", payload, autonomy_key="autonomy_on",
+                   reason=reason, source_ref=None, batch="autonomy")
 
 
 def propose_team_suggest(*, commitment_id: int, changes: dict, title: str, author: str) -> dict:
@@ -904,11 +921,17 @@ def execute(p: dict) -> dict:
         if not c:
             raise ProposalError("Задачи уже нет")
         if c["status"] == "open":
-            note = f"Закрыта по подтверждению директора: {p.get('reason') or ''}".strip()
+            # по автономии «Сам» PULSE закрывает без директора: так и пишем в ход, чтобы было видно, что вернуть
+            how = "Закрыл PULSE сам (автономия)" if p.get("auto") else "Закрыта по подтверждению директора"
+            note = f"{how}: {p.get('reason') or ''}".strip()
             if p.get("source_ref"):
                 note += f" ({_source_text(p['source_ref'])})"
             records.update_commitment(pl["commitment_id"], status="done", note=note)
         return {"commitment_id": pl["commitment_id"]}
+    if kind == "autonomy.on":
+        from opsdash import autonomy
+
+        return autonomy.turn_on(pl["key"])
     raise ProposalError(f"Неизвестный тип предложения: {kind}")
 
 
@@ -943,6 +966,8 @@ def links(p: dict) -> list[tuple[str, str]]:
         out.append(("Задача", f"/commitments?task={cid}"))
     if p["kind"] == "people.org":
         out.append(("Структура", "/people?view=org"))
+    if p["kind"] == "autonomy.on":
+        out.append(("Автономия", "/settings?tab=autonomy"))
     if p["kind"] == "project.create" and isinstance(p.get("result"), dict) and p["result"].get("project_id"):
         out.append(("Проект", f"/projects/{p['result']['project_id']}"))
     other = pl.get("into") or pl.get("waits_for")
@@ -1001,6 +1026,18 @@ def describe(p: dict) -> str:
         if p.get("source_ref"):
             lines.append(f"Источник: {_source_text(p['source_ref'])}")
         lines.append(f"«{action(p)}» — PULSE выполнит это в {pl.get('server_title') or pl.get('server')} от вашего имени.")
+        return "\n".join(lines)
+    if p["kind"] == "autonomy.on":
+        from opsdash import autonomy
+
+        key = pl.get("key")
+        if p.get("reason"):
+            lines.append(f"{p['reason']}.")
+        lines.append(f"«{action(p)}»: PULSE будет делать это сам, без вашего «Да». Выключить можно в Настройках → "
+                     "Автономия, там же видно, сколько он сделал сам.")
+        if autonomy.VISIBLE.get(key):
+            lines.append(autonomy.VISIBLE[key])
+        lines.append(f"«Пока нет»: PULSE спросит снова через {autonomy.SNOOZE_DAYS} дней.")
         return "\n".join(lines)
     if p["kind"] == "attention.done":
         if p.get("reason"):
@@ -1122,6 +1159,8 @@ def result_text(p: dict) -> str:
         return "✅ Дубль объединён с задачей"
     if p["status"] == "done" and p["kind"] == "task.meeting":
         return "✅ Встреча — на карточке задачи"
+    if p["status"] == "done" and p["kind"] == "autonomy.on":
+        return "✅ Теперь PULSE делает это сам. Выключить — Настройки → Автономия"
     if p["status"] == "done" and p["kind"] == "task.log":
         sub = isinstance(p.get("result"), dict) and p["result"].get("subtask_id")
         return "✅ Подзадача добавлена, запись — в ходе задачи" if sub else "✅ Записано в ход задачи"

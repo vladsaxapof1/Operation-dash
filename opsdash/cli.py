@@ -530,6 +530,34 @@ def cmd_week(a) -> None:
     out(digests.week_stats(day))
 
 
+def cmd_autonomy(a) -> None:
+    """Автономия: как директор отвечает на предложения по каждому действию, что PULSE уже делает сам и кто делал работу."""
+    from opsdash import autonomy
+
+    if a.action == "suggest":
+        made = autonomy.suggest(notify=not a.quiet)
+        out("Предложено доверить: " + ", ".join(autonomy.TITLES[p["payload"]["key"]] for p in made) if made
+            else "Доверить пока нечего: ни одно действие не набрало "
+                 f"{round(autonomy.READY_RATE * 100)}% «Да» при {autonomy.MIN_DECIDED}+ решениях")
+        return
+    st, work = autonomy.stats(), autonomy.closures(a.days)
+    if a.json:
+        as_json({"actions": st, "work": work})
+        return
+    for g, items in autonomy.GROUPS:
+        out(f"{g}:")
+        for key, title, _ in items:
+            s = st[key]
+            mark = "сам" if s["mode"] == "auto" else "после «Да»"
+            tail = " — можно доверить" if s["ready"] else (f" — предложение ждёт ответа" if s["offer"] else "")
+            if s["snoozed"] and not s["offer"]:
+                tail += f" (после «Нет» не спрашиваем до {s['snoozed']:%d.%m})"
+            out(f"  {title} [{mark}]: {s['line']}{tail}")
+    for label, w in (("Задачи закрыты", work["tasks"]), ("«Нужен ответ» убран", work["attention"])):
+        out(f"{label} за {work['days']} дн.: {w['total']} — вы сами {w['self']}, по вашему «Да» {w['yes']}, "
+            f"PULSE сам {w['auto']}")
+
+
 def cmd_chats(a) -> None:
     sql = "SELECT * FROM chats WHERE 1=1"
     params = []
@@ -2489,6 +2517,15 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("week", help="данные для итогов недели: встречи, задачи, решения, загрузка")
     s.add_argument("--date", help="любой день нужной недели, ГГГГ-ММ-ДД (по умолчанию — эта неделя)")
     s.set_defaults(fn=cmd_week)
+
+    s = sub.add_parser("autonomy", help="автономия: доля принятых предложений по действиям, что PULSE делает сам, "
+                                        "кто закрывал задачи")
+    s.add_argument("action", nargs="?", choices=["stats", "suggest"], default="stats",
+                   help="stats — цифры (по умолчанию); suggest — предложить доверить то, что пора")
+    s.add_argument("--days", type=int, default=14, help="за сколько дней «кто закрывал» (по умолчанию 14)")
+    s.add_argument("--quiet", action="store_true", help="suggest: без сообщения в Telegram")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_autonomy)
 
     s = sub.add_parser("chats", help="список чатов")
     s.add_argument("--source")

@@ -395,7 +395,8 @@ def rejected(days: int = 14) -> list[dict]:
 
     since = (datetime.now(timezone.utc) - timedelta(days=days)).replace(microsecond=0).isoformat()
     rows = store.rows("SELECT id, kind, title, reason, source_ref, reject_reason, reject_note, decided_at FROM proposals "
-                      "WHERE status='rejected' AND decided_at >= ? ORDER BY decided_at DESC", (since,))
+                      "WHERE status='rejected' AND decided_at >= ? AND kind != 'autonomy.on' ORDER BY decided_at DESC",
+                      (since,))
     # «Неверно» у факта памяти — тоже урок: навыку, который его записал (process-meeting или memory)
     rows += [{"id": f"ф{f['id']}", "kind": "memory.fact", "title": f["text"], "reason": None,
               "source_ref": f"{f['source_type'] or ''}:{f['source_ref'] or ''}", "reject_reason": "other",

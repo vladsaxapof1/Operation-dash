@@ -33,6 +33,7 @@
 | Итоги недели, сводка групп | база, раздел «Дайджесты» | `./ops week`, `./ops messages groups` |
 | Загрузка людей | база | раздел «Люди» |
 | Очередь подтверждений | база | `./ops proposals list` |
+| Автономия: сколько предложений каждого вида директор принимает, что PULSE делает сам, кто закрывал задачи | база | `./ops autonomy` |
 | База знаний: решения, уроки, удачи | база (копия — `data/knowledge/Антология.md`) | `./ops kb search "<тема>"`, `./ops kb list --kind decision\|lesson\|win`, `./ops kb add …` |
 | Документы директора (презентации, Excel, Word, PDF, заметки) | индекс папок `knowledge.folders` | `./ops docs search "<слова>"`, `./ops docs show "<файл>" [--part "слайд 3"]`, `./ops docs recent` |
 | Прошлые сессии Claude Code в папках «Офиса»: промты, файлы, итог | база (индекс журналов) | `./ops agents similar "<слова>"`, `./ops agents show <id>` |

@@ -240,6 +240,14 @@ def register(app: FastAPI, render, back) -> None:
                 ctx["mem_model"] = embed.status()
             except ImportError:
                 ctx["mem_model"] = None
+        if tab == "autonomy":  # доля принятых по каждому действию и кто делал работу (opsdash.autonomy)
+            from opsdash import autonomy
+
+            ctx["aut_groups"] = autonomy.GROUPS
+            ctx["aut"] = autonomy.stats(settings)
+            ctx["aut_work"] = autonomy.closures()
+            ctx["aut_rule"] = {"rate": round(autonomy.READY_RATE * 100), "min": autonomy.MIN_DECIDED,
+                               "weeks": autonomy.WINDOW_DAYS // 7, "snooze": autonomy.SNOOZE_DAYS}
         if tab == "claude":
             from opsdash import chat
 

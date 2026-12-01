@@ -701,6 +701,20 @@ MIGRATIONS = [
     ("proposals", "auto", "INTEGER DEFAULT 0",
      "UPDATE proposals SET auto=1 WHERE status IN ('done', 'failed') AND decided_at IS NOT NULL "
      "AND (julianday(decided_at) - julianday(created)) * 86400 < 3"),
+    # автономия (2.0.79, opsdash.autonomy): какое действие из «Настройки → Автономия» стоит за предложением — по нему
+    # PULSE считает, сколько таких предложений вы принимаете, и предлагает доверить действие. Старые — по типу;
+    # карточка Kaiten — «на вас», если исполнитель не указан или это вы (kaiten_me), иначе «на коллег»
+    ("proposals", "akey", "TEXT",
+     "UPDATE proposals SET akey = CASE kind "
+     "WHEN 'kaiten.create_card' THEN CASE WHEN json_extract(payload, '$.responsible_id') IS NULL "
+     "OR json_extract(payload, '$.responsible_id') = json_extract((SELECT value FROM state WHERE key='kaiten_me'), '$.id') "
+     "THEN 'kaiten_create_for_me' ELSE 'kaiten_create_for_others' END "
+     "WHEN 'kaiten.comment' THEN 'kaiten_comment' WHEN 'kaiten.update' THEN 'kaiten_update' "
+     "WHEN 'kaiten.block' THEN 'kaiten_update' WHEN 'calendar.create' THEN 'calendar' WHEN 'calendar.cancel' THEN 'calendar' "
+     "WHEN 'task.done' THEN 'task_done' WHEN 'attention.done' THEN 'attention_done' "
+     "WHEN 'task.meeting' THEN 'task_meeting' WHEN 'task.wait' THEN 'task_wait' WHEN 'task.merge' THEN 'task_merge' "
+     "WHEN 'task.log' THEN 'task_log' WHEN 'project.create' THEN 'project_create' WHEN 'people.org' THEN 'people_org' "
+     "WHEN 'memory.fact' THEN 'memory_agents' WHEN 'memory.merge' THEN 'memory_merge' END"),
     # напарник (PAIR-0, opsdash.team): «Я» и напарник в «Людях»; у задачи общий номер и абсолютные роли — кто делает
     # и для кого (ссылки на «Людей»). direction остаётся: из ролей его потом посчитает каждый PULSE со своей стороны
     ("people", "team_role", "TEXT"),            # me — владелец этого PULSE | partner — напарник; пусто — не в команде

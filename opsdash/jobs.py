@@ -586,6 +586,15 @@ def job_stale(**_) -> str:
     return f"напоминаний: {n}"
 
 
+def job_autonomy(**_) -> str:
+    """Автономия: действия, которые вы почти всегда подтверждаете, — предложить доверить PULSE (без ИИ)."""
+    from opsdash import autonomy
+
+    made = autonomy.suggest()
+    return f"предложено доверить: {', '.join(autonomy.TITLES[p['payload']['key']] for p in made)}" if made \
+        else "доверить пока нечего"
+
+
 def job_ask(text: str, chat_id: str, reply_to: int | None = None, **_) -> str:
     settings = config.load_settings()
     sess = store.get_state("ask_session") or {}
@@ -767,6 +776,7 @@ REGISTRY = {
     "projects": job_projects,
     "org": job_org,
     "stale": job_stale,
+    "autonomy": job_autonomy,
     "ask": job_ask,
     "voice": job_voice,
     "chat": job_chat,
@@ -813,6 +823,7 @@ TITLES = {
     "projects": "Сборка проектов (Claude)",
     "org": "Сборка структуры (Claude)",
     "stale": "Напоминания: Kaiten без движения",
+    "autonomy": "Автономия: что можно доверить PULSE",
     "ask": "Вопрос из Telegram (Claude)",
     "voice": "Голосовое из Telegram",
     "chat": "Спросить PULSE",
@@ -1020,6 +1031,7 @@ def _weekly(key: str, weekday: int, at: str, settings: dict) -> str | None:
 TRIAGE_GAP = 10  # минут
 _style_checked = [0.0]  # когда последний раз проверяли, хватает ли исходящих для первой карточки стиля
 IMPORTANCE_GAP = 120  # минут: оценка важности новых задач (opsdash.priorities)
+AUTONOMY_GAP = 6 * 60  # минут: не пора ли предложить доверить действие (opsdash.autonomy)
 
 
 def tick(settings: dict | None = None) -> list[str]:
@@ -1085,6 +1097,9 @@ def tick(settings: dict | None = None) -> list[str]:
 
         if briefs.pending(settings, limit=1):
             go("briefs", "heavy")
+    # автономия: что вы почти всегда подтверждаете — предложить доверить PULSE. Подсчёт без ИИ, в рабочее время
+    if in_work_hours(settings) and _due("autonomy", AUTONOMY_GAP):
+        go("autonomy")
     if (sch.get("anthology_weekly") and "anthology" not in off and config.now(settings).weekday() == 4  # пятница
             and _daily("anthology", sch["anthology_weekly"], settings)):
         go("anthology", "heavy")

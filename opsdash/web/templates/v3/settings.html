@@ -278,41 +278,59 @@
 </form>
 
 {% elif tab == 'autonomy' %}
-{#- ===== Автономия: «сам» или «после подтверждения» — сегментом из двух радиокнопок (поле то же, что select классики) ===== #}
-{% set AUT = [
-  ('Kaiten', [('kaiten_create_for_me', 'Создавать карточки на вас', 'Когда вы говорите «поставлю себе задачу»'),
-              ('kaiten_create_for_others', 'Создавать карточки на коллег', 'Поручения с понятным исполнителем из встреч и переписки'),
-              ('kaiten_comment', 'Писать комментарии в карточки', 'Ход задачи из переписки в её карточку'),
-              ('kaiten_update', 'Менять сроки и исполнителей', 'Когда на встрече договорились о переносе или передаче')]),
-  ('Календарь', [('calendar', 'Создавать и отменять встречи', 'Встречи по задачам, о которых вы просили')]),
-  ('Задачи', [('task_done', 'Закрывать выполненные', 'Задачи PULSE, которые по встречам и переписке выглядят выполненными'),
-              ('attention_done', 'Убирать «Нужен ответ»', 'Когда по вашему сообщению видно, что вы уже ответили'),
-              ('task_meeting', 'Связывать со встречами', 'Встречи в календаре, которые посвящены задаче'),
-              ('task_wait', 'Отмечать «ждёт»', 'Задача ждёт другую задачу или событие, если это не сказано прямо'),
-              ('task_merge', 'Объединять дубли', 'Та же работа, записанная другими словами'),
-              ('task_log', 'Дописывать в ход задачи', 'Переписку, которая относится к задаче по теме, а не по людям'),
-              ('project_create', 'Собирать в новый проект', 'Задачи с общим результатом')]),
-] %}
+{#- ===== Автономия: «сам» или «после подтверждения» — сегментом из двух радиокнопок (поле то же, что select классики).
+    Под каждым действием — как вы отвечали на такие предложения (opsdash.autonomy.stats); сверху — кто делал работу:
+    вы сами, по вашему «Да» на подсказку PULSE или PULSE сам ===== #}
+{% set AUT = aut_groups %}
 {% set ns = namespace(on=0, all=0) %}
 {% for g, items in AUT %}{% for key, t, h in items %}{% set ns.all = ns.all + 1 %}{% if settings.autonomy[key] == 'auto' %}{% set ns.on = ns.on + 1 %}{% endif %}{% endfor %}{% endfor %}
+{% set ready = aut.values() | selectattr('ready') | list %}
+{% macro work_row(label, w, what) -%}
+<div class="sy-row aut-w">
+  <div class="sy-lb"><b>{{ label }}</b><span>За {{ aut_work.days }} дней: {{ w.total }} {{ what }}</span></div>
+  <div class="sy-ct wide">
+    <div class="aut-bar" role="img" aria-label="Вы сами {{ w.self }}, по вашему «Да» {{ w.yes }}, PULSE сам {{ w.auto }}">
+      {%- if w.total %}{% for k in ('self', 'yes', 'auto') if w[k] %}<i class="{{ k }}" style="flex-grow: {{ w[k] }}"></i>{% endfor %}{% else %}<i class="none"></i>{% endif -%}
+    </div>
+    <div class="aut-legend">
+      <span><i class="self" aria-hidden="true"></i>вы сами {{ w.self }}</span>
+      <span><i class="yes" aria-hidden="true"></i>по вашему «Да» {{ w.yes }}</span>
+      <span><i class="auto" aria-hidden="true"></i>PULSE сам {{ w.auto }}</span>
+    </div>
+  </div>
+</div>
+{%- endmacro %}
 <form method="post" action="/settings/autonomy" class="sy-form">
   <div class="sy-sum" role="status">
     <div style="flex:1 1 280px;min-width:0"><div class="big">Сам: {{ ns.on }} из {{ ns.all }}</div>
       <div class="sy-cap" style="margin-top:2px">Остальное PULSE предлагает, а делает после вашего «Да» в боте или на сводке. Писать коллегам от вашего имени PULSE не умеет ни в одном режиме, так сделано намеренно</div></div>
     <div class="sy-bar" aria-hidden="true">{% for i in range(ns.all) %}<i class="{{ 'on' if i < ns.on }}"></i>{% endfor %}</div>
   </div>
+  <section class="sy-sec" aria-label="Кто делал работу">
+    {{ gh('Кто делал работу', 'чем ярче полоса, тем больше PULSE берёт на себя') }}
+    <div class="sy-card">
+      {{ work_row('Закрытие задач', aut_work.tasks, plural(aut_work.tasks.total, 'задача', 'задачи', 'задач')) }}
+      {{ work_row('«Нужен ответ»', aut_work.attention, plural(aut_work.attention.total, 'пункт', 'пункта', 'пунктов')) }}
+    </div>
+    <p class="sy-hint">PULSE предложит доверить ему действие, когда за {{ aut_rule.weeks }} недель вы ответите хотя бы на {{ aut_rule.min }} таких предложений и не меньше {{ aut_rule.rate }}% из них примете. После «Пока нет» спросит снова через {{ aut_rule.snooze }} дней.{% if ready %} Сейчас можно доверить: {% for s in ready %}{{ s.title[:1] | lower }}{{ s.title[1:] }}{{ ', ' if not loop.last }}{% endfor %}.{% endif %}</p>
+  </section>
   {% for g, items in AUT %}
   {% set gn = namespace(n=0) %}{% for key, t, h in items %}{% if settings.autonomy[key] == 'auto' %}{% set gn.n = gn.n + 1 %}{% endif %}{% endfor %}{% set n_on = gn.n %}
   <section class="sy-sec" aria-label="{{ g }}">
     {{ gh(g, 'сам: ' ~ n_on ~ ' из ' ~ (items | length)) }}
     <div class="sy-card">
-      {% for key, title, hint in items %}
-      {% call row(title, hint) %}
-      <div class="sy-ct"><div class="sy-seg2" role="radiogroup" aria-label="{{ title }}">
-        <label><input type="radio" name="{{ key }}" value="confirm" {{ 'checked' if settings.autonomy[key] != 'auto' }}><span>После подтверждения</span></label>
-        <label><input type="radio" name="{{ key }}" value="auto" {{ 'checked' if settings.autonomy[key] == 'auto' }}><span>Сам</span></label>
-      </div></div>
-      {% endcall %}
+      {% for key, title, hint in items %}{% set st = aut[key] %}
+      <div class="sy-row">
+        <div class="sy-lb"><b>{{ title }}</b><span>{{ hint }}</span>
+          <span class="aut-st{{ ' ready' if st.ready }}"{% if st.decided and st.mode != 'auto' %} title="Решения по последним {{ st.decided }} предложениям за {{ aut_rule.weeks }} недель: «Да» {{ st.yes }}, «Нет» {{ st.no }}"{% endif %}>
+            {%- if st.mode != 'auto' and st.rate is not none %}<span class="aut-rate" aria-hidden="true"><i style="width: {{ (st.rate * 100) | round | int }}%"></i></span>{% endif -%}
+            {{ st.line }}{% if st.ready %}<span class="d3-tag acc">можно доверить</span>{% endif -%}
+          </span></div>
+        <div class="sy-ct"><div class="sy-seg2" role="radiogroup" aria-label="{{ title }}">
+          <label><input type="radio" name="{{ key }}" value="confirm" {{ 'checked' if settings.autonomy[key] != 'auto' }}><span>После подтверждения</span></label>
+          <label><input type="radio" name="{{ key }}" value="auto" {{ 'checked' if settings.autonomy[key] == 'auto' }}><span>Сам</span></label>
+        </div></div>
+      </div>
       {% endfor %}
     </div>
   </section>

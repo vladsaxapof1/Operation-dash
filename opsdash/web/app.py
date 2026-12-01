@@ -755,7 +755,11 @@ def proposal_action(request: Request, pid: int, action: str):
         if p["status"] == "failed":
             return back(request, err=proposals.result_text(p))
         return back(request, proposals.result_text(p))
-    proposals.reject(pid)
+    p = proposals.reject(pid)
+    if p and p["kind"] == "autonomy.on":  # «Доверить?» — не урок навыку: причину не спрашиваем
+        from opsdash import autonomy
+
+        return back(request, f"Хорошо, PULSE спросит снова не раньше чем через {autonomy.SNOOZE_DAYS} дней")
     # «Нет» — почему? (MOD-3): страница, куда вернулись, покажет полосу с причинами для этого предложения
     resp = back(request, "Отклонено")
     loc, _, frag = resp.headers["location"].partition("#")

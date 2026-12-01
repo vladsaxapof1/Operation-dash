@@ -1404,6 +1404,12 @@ def _relations(items: list[dict]) -> None:
         c["late_vs_parent"] = bool(c["parent"] and c["status"] == "open" and c["due"] and c["parent"]["due"]
                                    and c["due"] > c["parent"]["due"])
         c["done_hint"] = hints.get(c["id"]) if c["status"] == "open" else None
+    # закрытая: по вашему «Да» на подсказку PULSE (yes) или PULSE сам по автономии (auto); закрытые вами — без метки
+    from opsdash import autonomy
+
+    by = autonomy.closed_by([c["id"] for c in items if c["status"] == "done"])
+    for c in items:
+        c["closed_by"] = by.get(c["id"]) if c["status"] == "done" else None
     from opsdash import priorities, quiet, task_meetings
 
     task_meetings.decorate(items)

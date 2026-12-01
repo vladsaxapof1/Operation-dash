@@ -89,6 +89,8 @@
   <div class="task-meta">
     {%- if person %}{{ person }} · {% endif -%}
     {%- if c.status == 'done' %}<span class="ok-text">готово{% if c.closed_at %} {{ c.closed_at | local('%d.%m') }}{% endif %}</span>
+    {%- if c.closed_by == 'auto' %} · <span title="Закрыл PULSE сам: так настроено в «Автономии»">закрыл PULSE</span>
+    {%- elif c.closed_by == 'yes' %} · <span title="PULSE подсказал, что задача выполнена, вы ответили «Да»">по подсказке PULSE</span>{% endif %}
     {%- elif c.status != 'open' %}отменена{% else %}{{ due_text(c) }}{% endif -%}
     {%- if c.in_work and c.status == 'open' %} <span class="work-tag">{{ icons.icon('play', 10) }}в работе</span>{% endif -%}
     {%- if c.items_total and not full %} · {{ c.items_done }} из {{ c.items_total }}{% endif -%}

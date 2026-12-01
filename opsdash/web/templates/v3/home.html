@@ -172,15 +172,20 @@
   {% if p.kind.startswith('kaiten') %}<span class="h3-tile neu h3-k" aria-hidden="true">K</span>
   {% else %}<span class="h3-tile neu" aria-hidden="true">{{ icons.icon('check', 18) }}</span>{% endif %}
   <div class="h3-b">
-    <div class="h3-kick">Подтвердить{% if p.kind == 'task.merge' %} · похоже на дубль{% elif p.kind == 'task.done' %} · похоже, сделано{% elif p.kind == 'task.wait' %} · связь «ждёт»{% elif p.kind == 'task.log' %} · похоже, по задаче{% endif %}
+    <div class="h3-kick">Подтвердить{% if p.kind == 'task.merge' %} · похоже на дубль{% elif p.kind == 'task.done' %} · похоже, сделано{% elif p.kind == 'task.wait' %} · связь «ждёт»{% elif p.kind == 'task.log' %} · похоже, по задаче{% elif p.kind == 'autonomy.on' %} · можно доверить{% endif %}
       {%- if m %} · по встрече <a href="/meetings/{{ mid }}">«{{ m.title or mid }}»</a>{% elif it.batch.startswith('ask:') %} · из разговора в Telegram{% endif %}</div>
     <h3 class="h3-ttl d3-ell" title="{{ p.title }}">{{ p.title }}</h3>
     <p class="h3-ctx d3-ell">{% if p.reason %}{{ p.reason | truncate(140, True, '…') }}{% endif %}{% for label, url in links %}{{ ' · ' if p.reason or not loop.first }}<a href="{{ url }}"{% if url.startswith('http') %} target="_blank" rel="noopener"{% endif %}>{{ label }} {{ '↗' if url.startswith('http') else '→' }}</a>{% endfor %}
       {%- if d | length > 1 or (d and not p.reason) %} · <button type="button" class="linkish" data-reveal="pd-{{ p.id }}">{{ 'почему так думаю' if p.kind in ('task.merge', 'task.log') else 'подробнее' }}</button>{% endif %}</p>
   </div>
   <div class="h3-ax h3-yn">
+    {%- if p.kind == 'autonomy.on' %}
+    <form class="inline" method="post" action="/proposals/{{ p.id }}/approve"><button class="btn primary" title="Включить «Сам» в Настройках → Автономия">Доверить</button></form>
+    <form class="inline" method="post" action="/proposals/{{ p.id }}/reject"><button class="btn" title="Спросить снова через месяц">Пока нет</button></form>
+    {%- else %}
     <form class="inline" method="post" action="/proposals/{{ p.id }}/approve"><button class="btn primary" title="{{ proposal_action(p) }}">Да</button></form>
     <form class="inline" method="post" action="/proposals/{{ p.id }}/reject"><button class="btn" title="{{ 'Это не дубль' if p.kind == 'task.merge' else 'Не про эту задачу' if p.kind == 'task.log' else 'Нет' }}">Нет</button></form>
+    {%- endif %}
     {% if links or d %}{% call ui.menu() %}
       {% if d %}<button type="button" class="menu-i" data-reveal="pd-{{ p.id }}">{{ 'Почему так думаю' if p.kind in ('task.merge', 'task.log') else 'Подробнее' }}</button>{% endif %}
       {% for label, url in links %}<a class="menu-i" href="{{ url }}"{% if url.startswith('http') %} target="_blank" rel="noopener"{% endif %}>{{ label }}{{ ' ↗' if url.startswith('http') }}</a>{% endfor %}

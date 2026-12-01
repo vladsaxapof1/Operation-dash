@@ -78,6 +78,15 @@ body.d3 .t3-col.k-done { background: var(--ok-deep); border-color: var(--ok-soft
 body.d3 .t3-col .col-h { padding: 2px 6px 6px; gap: 8px; }
 body.d3 .t3-col .col-h h2 { font-size: 15px; margin: 0; }
 body.d3 .t3-col.k-done .col-h h2 { color: var(--ok-text); }
+/* «Готово»: кто закрыл задачи колонки — вы сами, по подсказке PULSE, PULSE сам. Те же цвета, что у полосы
+   «Кто делал работу» в «Автономии» (v3-system.css, .aut-bar): чем ярче, тем больше сделал PULSE */
+body.d3 .t3-done-by { display: flex; flex-direction: column; gap: 6px; margin: 0 6px 8px; color: var(--cap); font-size: 12px; text-decoration: none; }
+body.d3 .t3-done-by:hover { color: var(--muted); }
+body.d3 .t3-done-by .bar { display: flex; gap: 2px; height: 6px; }
+body.d3 .t3-done-by .bar i { min-width: 4px; border-radius: 2px; }
+body.d3 .t3-done-by i.self { background: var(--line-strong); }
+body.d3 .t3-done-by i.yes { background: var(--acc-line-2); }
+body.d3 .t3-done-by i.auto { background: var(--accent); }
 body.d3 .col-n { font-size: 14px; color: var(--cap); }
 body.d3 .cnt { min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; font-size: 12px; font-weight: 600;
   display: inline-grid; place-items: center; }
