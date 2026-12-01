@@ -125,7 +125,7 @@ export function createNet(host, { reduced = false } = {}) {
 
       // проекция: поворот вокруг вертикали, наклон, перспектива
       const cy = Math.cos(yaw), sy = Math.sin(yaw), tilt = .32, ct = Math.cos(tilt), st = Math.sin(tilt);
-      const side = Math.min(W, H), unit = side * .43 * scl, camD = 3.2;
+      const side = Math.min(W, H), unit = side * .47 * scl, camD = 3.2;
       // узлы плавают вокруг своих мест, связи между ними изгибаются и покачиваются, как нити; голос и «думаю»
       // делают это движение чуть шире (inS, thS уже сглажены — без рывков)
       const drift = reduced ? 0 : .024 * (1 + inS * 1.3 + thS * .9 + outS * .5);

@@ -3,7 +3,7 @@
    .gl — сеть загрузилась (voice-net.js, canvas 2D); без неё остаётся простой круг */
 
 .vm { position: fixed; inset: 0; z-index: 100000; box-sizing: border-box; padding: 24px 16px 28px;
-  display: grid; grid-template-rows: 1fr auto auto; justify-items: center; gap: 24px;
+  display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; gap: 24px;
   background: color-mix(in srgb, var(--bg) 97%, transparent); backdrop-filter: blur(24px) saturate(140%);
   -webkit-backdrop-filter: blur(24px) saturate(140%); color: var(--text);
   opacity: 0; transition: opacity 220ms ease-out; }
@@ -18,14 +18,16 @@ dialog.vm::backdrop { background: transparent; }
 .vm-close:hover { color: var(--text); }
 .vm-close:active { transform: scale(.94); }
 
-.vm-stage { align-self: end; display: flex; flex-direction: column; align-items: center; gap: 14px;
+.vm-stage { align-self: stretch; justify-self: stretch; min-height: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: flex-end; gap: 14px; container-type: size;
   transform: scale(.96); transition: transform 320ms cubic-bezier(.2, .9, .3, 1); }
 .vm.in .vm-stage { transform: none; }
 
 /* круг: ядро тянется за громкостью (--lvl ставит voice-mode.js каждый кадр), кольцо крутится, пока ответ готовится.
-   Когда сеть загрузилась, на месте круга её canvas.vm-gl; размер — главный объект окна */
-.vm-orb { position: relative; width: clamp(220px, min(46vh, 72vw), 440px); aspect-ratio: 1; height: auto; padding: 0; border: 0; border-radius: 50%; background: transparent;
-  cursor: pointer; -webkit-tap-highlight-color: transparent; }
+   Когда сеть загрузилась, на месте круга её canvas.vm-gl. Сеть — главный объект окна: занимает всё, что оставили
+   вопрос и ответ (.vm-stage — контейнер, 64px — подписи «Слушаю» и шаг под сетью), и ужимается, когда ответ длинный */
+.vm-orb { position: relative; flex: none; width: clamp(160px, min(100cqh - 64px, 100cqw), 680px); aspect-ratio: 1; height: auto; padding: 0; border: 0; border-radius: 50%; background: transparent;
+  cursor: pointer; -webkit-tap-highlight-color: transparent; transition: width 450ms cubic-bezier(.22, 1, .36, 1); }
 .vm-orb:focus-visible { outline: 3px solid var(--acc-line-2, var(--accent)); outline-offset: 6px; }
 .vm-core { position: absolute; inset: 22px; border-radius: 50%; background: var(--panel-2);
   box-shadow: inset 0 0 0 1px var(--line-strong); transform: scale(calc(1 + var(--lvl, 0) * .28));
@@ -67,13 +69,13 @@ dialog.vm::backdrop { background: transparent; }
 
 @media (max-width: 640px) {
   .vm { gap: 18px; padding-top: 72px; }
-  .vm-orb { width: clamp(200px, min(40vh, 78vw), 320px); }
   .vm-a { font-size: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .vm, .vm-stage { transition: opacity 160ms ease; transform: none; }
   .vm-core { transform: none !important; }
   .vm-gl { transition: opacity 200ms ease; transform: none !important; }
+  .vm-orb { transition: none; }
   .vm[data-state="think"] .vm-ring { animation: none; border-color: var(--accent); opacity: .5; }
 }
 @media (prefers-reduced-transparency: reduce) {
