@@ -5,7 +5,7 @@
 // Звук играем через Web Audio, а не <audio>: политика безопасности страницы не пускает blob: в media-src.
 // На месте круга — «Сеть» (voice-net.js, canvas 2D): узлы и импульсы, как память PULSE; грузится при первом открытии,
 // а если не загрузилась, остаётся простой круг.
-// Реплики появляются перебором символов «01·-_/», как в голосовом интервьюере codos.
+// Реплики проявляются по словам из лёгкой размытости, спокойно, в лад с движением сети.
 (function () {
   "use strict";
   var VER = ((document.currentScript && document.currentScript.src) || "").split("?v=")[1] || "";
@@ -21,51 +21,36 @@
   var reduced = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
   var vm = null;  // текущий разговор
 
-  // ---------- текст перебором символов ----------
-  // Открытые буквы стоят на месте, следующие за ними (не больше AHEAD) мигают символами GLYPHS. Новый текст
-  // раскрывается за DUR мс; ответ приходит кусками — каждый кусок дописывается за те же DUR мс, не ломая уже открытое
-  var GLYPHS = "01·-_/", AHEAD = 16, DUR = 900;
-  var Scramble = function (el) {
-    this.el = el; this.text = ""; this.shown = 0; this.rate = 0; this.raf = 0;
-    this.done = document.createTextNode(""); this.noise = document.createElement("span");
-    this.noise.className = "vm-noise";
-    this.noise.setAttribute("aria-hidden", "true");
-  };
-  Scramble.prototype.set = function (text, dur) {
+  // ---------- текст проявляется словами ----------
+  // Каждое новое слово проступает из лёгкой размытости (анимация .vm-w в voice-mode.css), слова идут друг за другом
+  // с шагом STEP мс, но вся порция укладывается в SPAN мс. Ответ приходит кусками: уже показанное не трогаем,
+  // проявляем только дописанное. Подпись состояния (whole) меняется целиком, мягкой сменой
+  var STEP = 45, SPAN = 700;
+  var Reveal = function (el, whole) { this.el = el; this.whole = !!whole; this.text = ""; };
+  Reveal.prototype.set = function (text) {
     text = text || "";
     if (text === this.text) return;
-    var keep = this.text && text.indexOf(this.text.slice(0, Math.floor(this.shown))) === 0;
-    if (!keep) this.shown = 0;
+    var rest = text;
+    if (this.text && text.indexOf(this.text) === 0 && !this.whole) rest = text.slice(this.text.length);
+    else this.el.textContent = "";
     this.text = text;
-    if (reduced || !text) { this.shown = text.length; this.paint(0); return; }
-    this.rate = Math.max(0.03, (text.length - this.shown) / (dur || DUR));  // букв в мс, не медленнее 30 в секунду
-    if (this.el.firstChild !== this.done) { this.el.textContent = ""; this.el.appendChild(this.done); this.el.appendChild(this.noise); }
-    if (!this.raf) { var self = this; this.last = performance.now(); this.raf = requestAnimationFrame(function (t) { self.step(t); }); }
+    if (reduced) { this.el.textContent = text; return; }
+    var parts = this.whole ? [rest] : rest.split(/(\s+)/), words = 0;
+    parts.forEach(function (p) { if (p && !/^\s+$/.test(p)) words++; });
+    var step = Math.min(STEP, SPAN / Math.max(1, words)), i = 0, frag = document.createDocumentFragment();
+    parts.forEach(function (p) {
+      if (!p) return;
+      if (/^\s+$/.test(p)) { frag.appendChild(document.createTextNode(p)); return; }
+      var w = document.createElement("span");
+      w.className = "vm-w";
+      w.style.animationDelay = Math.round(i++ * step) + "ms";
+      w.textContent = p;
+      frag.appendChild(w);
+    });
+    this.el.appendChild(frag);
   };
-  Scramble.prototype.step = function (now) {
-    var self = this;
-    this.shown = Math.min(this.text.length, this.shown + (now - this.last) * this.rate);
-    this.last = now;
-    this.paint(now);
-    this.raf = this.shown < this.text.length ? requestAnimationFrame(function (t) { self.step(t); }) : 0;
-  };
-  Scramble.prototype.paint = function (now) {
-    var n = Math.floor(this.shown), t = this.text;
-    if (n >= t.length) { cancelAnimationFrame(this.raf); this.raf = 0; this.el.textContent = t; return; }
-    var tail = "", end = Math.min(t.length, n + AHEAD);
-    for (var i = n; i < end; i++) {
-      var c = t[i];
-      tail += /\s/.test(c) ? c : GLYPHS[Math.floor(now / 40 * (i + 1)) % GLYPHS.length];
-    }
-    this.done.data = t.slice(0, n);
-    this.noise.textContent = tail;
-    this.el.setAttribute("aria-label", t);
-  };
-  Scramble.prototype.clear = function () {
-    cancelAnimationFrame(this.raf); this.raf = 0; this.text = ""; this.shown = 0; this.el.textContent = "";
-    this.el.removeAttribute("aria-label");
-  };
-  var stateTx = new Scramble(stateEl), qTx = new Scramble(qEl), aTx = new Scramble(aEl);
+  Reveal.prototype.clear = function () { this.text = ""; this.el.textContent = ""; };
+  var stateTx = new Reveal(stateEl, true), qTx = new Reveal(qEl), aTx = new Reveal(aEl);
 
   // ---------- сеть: узлы и импульсы, отвечает на голос ----------
   var netJob = null, netObj = null;
@@ -102,7 +87,7 @@
   var setState = function (s, step) {
     vm.state = s;
     box.dataset.state = s;
-    stateTx.set(LABELS[s], 420);
+    stateTx.set(LABELS[s]);
     stepEl.textContent = step || "";
     if (s === "listen") hint.textContent = "Говорите. Нажмите на сеть, чтобы перебить ответ";
     hint.classList.remove("bad");
@@ -314,7 +299,7 @@
     if (box.showModal) box.showModal(); else box.setAttribute("open", "");
     qTx.clear(); aTx.clear();
     setState("listen");
-    stateTx.set("Включаю микрофон", 420);
+    stateTx.set("Включаю микрофон");
     requestAnimationFrame(function () { box.classList.add("in"); });
     vm.frame = requestAnimationFrame(tick);
     var d = vm;
@@ -343,7 +328,7 @@
         node.port.onmessage = function (e) { onFrame(e.data); };
         connect(node);
       }).catch(legacy);
-    }).catch(function () { fail("Нет доступа к микрофону: разрешите его в браузере"); stateTx.set("Микрофон выключен", 420); });
+    }).catch(function () { fail("Нет доступа к микрофону: разрешите его в браузере"); stateTx.set("Микрофон выключен"); });
   };
 
   var close = function (leaving) {

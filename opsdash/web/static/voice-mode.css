@@ -53,8 +53,9 @@ dialog.vm::backdrop { background: transparent; }
 
 .vm-state { font-size: 15px; font-weight: 600; color: var(--text); letter-spacing: .01em; min-height: 1.4em; }
 .vm.gl .vm-stage { gap: 6px; }
-/* ещё не открытые буквы — символы перебора, бледнее текста */
-.vm-noise { color: var(--cap, var(--muted)); opacity: .8; }
+/* текст проявляется словами (voice-mode.js, Reveal): слово проступает из размытости, как будто фокусируется */
+.vm-w { animation: vm-word 560ms cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes vm-word { from { opacity: 0; filter: blur(5px); } 60% { opacity: .85; } to { opacity: 1; filter: blur(0); } }
 .vm-step { min-height: 18px; font-size: 13px; color: var(--cap); text-align: center; max-width: 520px; }
 
 .vm-talk { width: 100%; max-width: 620px; display: flex; flex-direction: column; gap: 10px; text-align: center; }
@@ -76,6 +77,7 @@ dialog.vm::backdrop { background: transparent; }
   .vm-core { transform: none !important; }
   .vm-gl { transition: opacity 200ms ease; transform: none !important; }
   .vm-orb { transition: none; }
+  .vm-w { animation: none; }
   .vm[data-state="think"] .vm-ring { animation: none; border-color: var(--accent); opacity: .5; }
 }
 @media (prefers-reduced-transparency: reduce) {
