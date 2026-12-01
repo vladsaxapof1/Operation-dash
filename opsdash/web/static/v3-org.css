@@ -3,11 +3,8 @@
    Предложения Claude нарисованы пунктиром синим, как всё «ждёт вашего решения»; после «Принять» линия и плитка
    становятся обычными. На узком экране дерево идёт списком с отступами. Цвета только токенами v3.css */
 
-body.d3 .oc-wrap { --oc-w: 232px; --oc-gap: 22px; --oc-line: var(--line-strong); --oc-sug: var(--acc-line-2);
+body.d3 .oc-wrap { --oc-w: 248px; --oc-gap: 22px; --oc-line: var(--line-strong); --oc-sug: var(--acc-line-2);
   display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-body.d3 .kn-ptools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
-body.d3 .kn-ptools .d3-search { height: 38px; flex: 0 1 280px; }
-body.d3 .kn-ptools select { width: auto; padding: 0 12px; }
 body.d3 .kn-pbar .inline { margin: 0; }
 
 /* ---------- полосы над схемой ---------- */
@@ -26,18 +23,20 @@ body.d3 .oc-edit-btn[aria-pressed=true] { background: var(--text); border-color:
 body.d3 .oc-t { position: relative; width: var(--oc-w); box-sizing: border-box; border-radius: 12px; background: var(--panel);
   border: 1px solid var(--line-card); text-align: left;
   transition: background-color .3s ease, border-color .3s ease, box-shadow .2s ease, opacity .2s ease; }
-body.d3 .oc-main { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 12px; box-sizing: border-box;
+body.d3 .oc-main { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 10px 12px; box-sizing: border-box;
   color: var(--text); border-radius: 12px; }
 body.d3 .oc-main:hover { text-decoration: none; }
 body.d3 .oc-t:hover { border-color: var(--line-strong); }
 body.d3 .oc-main:focus-visible { outline: 2px solid var(--acc-dot); outline-offset: 2px; }
 body.d3 .oc-main .kn-av { width: 32px; height: 32px; font-size: 12px; flex: none; }
 body.d3 .oc-tx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
-body.d3 .oc-tx b, body.d3 .oc-tx span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+body.d3 .oc-tx b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* роль — до двух строк: «Руководитель направления оборудования» не обрезается на середине */
+body.d3 .oc-tx span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 body.d3 .oc-tx b { font-weight: 500; font-size: 14px; }
 body.d3 .oc-tx span { font-size: 12px; color: var(--cap); }
 body.d3 .oc-t:has(.oc-fold) .oc-main { padding-right: 58px; }
-body.d3 .oc-fold { position: absolute; top: 14px; right: 10px; height: 28px; padding: 0 6px 0 9px; display: inline-flex; align-items: center;
+body.d3 .oc-fold { position: absolute; top: 18px; right: 10px; height: 28px; padding: 0 6px 0 9px; display: inline-flex; align-items: center;
   gap: 2px; border: 0; border-radius: 8px; background: var(--panel-2); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
 body.d3 .oc-fold:hover { background: var(--panel-3); color: var(--text); }
 body.d3 .oc-fold .ico { transform: rotate(180deg); transition: transform .2s ease; }
@@ -46,21 +45,30 @@ body.d3 .oc-n.folded > .oc-t .oc-fold { background: var(--accent-soft); color: v
 body.d3 .oc-n.folded > .oc-k { display: none; }
 
 /* предложение Claude на плитке: подпись, «почему», принять и отклонить */
-body.d3 .oc-q { display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 12px; border-top: 1px dashed var(--oc-sug);
+body.d3 .oc-q { display: flex; align-items: flex-start; gap: 2px; padding: 6px 6px 6px 12px; border-top: 1px dashed var(--oc-sug);
   font-size: 12px; color: var(--accent); }
-body.d3 .oc-qt { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-body.d3 .oc-t.sug .oc-qt { color: var(--muted); }
-body.d3 .oc-q .help { flex: none; }
+/* почему Claude так думает — целиком до трёх строк, полностью во всплывающей подсказке */
+body.d3 .oc-qt { flex: 1 1 auto; min-width: 0; margin: 6px 4px 0 0; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+body.d3 .oc-t.sug .oc-qt { color: var(--text-2); }
+body.d3 .oc-qt b { font-weight: 500; color: var(--accent); }
+body.d3 .oc-f { margin: 0; flex: none; }
+body.d3 .oc-q.done { color: var(--ok-text); border-top-color: var(--ok-line); align-items: center; }
+body.d3 .oc-q.done .oc-qt { color: var(--ok-text); margin-top: 0; }
 body.d3 .oc-q button { width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px;
   background: transparent; color: var(--muted); cursor: pointer; }
 body.d3 .oc-q .oc-yes { color: var(--accent); }
 body.d3 .oc-q .oc-yes:hover { background: var(--accent-soft); }
 body.d3 .oc-q .oc-no:hover { background: var(--panel-3); color: var(--text); }
 body.d3 .oc-t.sug { border: 1px dashed var(--oc-sug); background: var(--acc-deep); }
-body.d3 .oc-t.ask { border-color: var(--acc-line); }
+body.d3 .oc-t.oc-ask { border-color: var(--acc-line); }
 
 /* ---------- дерево ---------- */
-body.d3 .oc-scroll { overflow: auto; margin: 0 -4px; padding: 4px 4px 12px; overscroll-behavior-x: contain; }
+body.d3 .oc-scroll { overflow: auto; margin: 0 -4px; padding: 4px 4px 12px; overscroll-behavior-x: contain; cursor: grab; }
+/* карту тянут мышью за пустое место: влево-вправо листается схема, вверх-вниз — страница */
+body.d3 .oc-scroll.panning { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+body.d3 .oc-scroll.panning .oc-t { pointer-events: none; }
+body.d3 .oc-scroll .oc-t { cursor: auto; }
 body.d3 .oc-k { list-style: none; margin: 0; padding: var(--oc-gap) 0 0; position: relative; display: flex; justify-content: center; }
 body.d3 .oc-root { padding-top: 0; gap: 56px; width: max-content; min-width: 100%; }
 body.d3 .oc-n { position: relative; display: flex; flex-direction: column; align-items: center; padding: var(--oc-gap) 8px 0; }
@@ -116,7 +124,7 @@ body.d3 .oc-t.armed { box-shadow: 0 0 0 2px var(--acc-dot); transform: scale(1.0
 body.d3 .oc-wrap.editing .oc-main { pointer-events: none; }
 body.d3 .oc-wrap.editing .oc-t::after { content: ""; position: absolute; left: 4px; top: 50%; width: 3px; height: 18px; margin-top: -9px;
   border-radius: 2px; background: radial-gradient(circle, var(--faint) 1px, transparent 1.5px) 0 0 / 3px 6px; }
-body.d3 .oc-wrap.editing .oc-t:has(.oc-q)::after { top: 28px; }
+body.d3 .oc-wrap.editing .oc-t:has(.oc-q)::after { top: 32px; }
 body.d3 .oc-t.lifted { opacity: .35; }
 body.d3 .oc-t.target { border-color: var(--acc-dot); box-shadow: 0 0 0 2px var(--acc-dot); }
 body.d3 .oc-pool.target { border-color: var(--acc-dot); background: var(--acc-deep); }
@@ -143,13 +151,16 @@ body.d3 .oc-n.settle > .oc-t { animation: oc-settle .6s ease; }
   body.d3 .oc-n::before, body.d3 .oc-k.stack > .oc-n::before, body.d3 .oc-n:only-child::before,
   body.d3 .oc-k.stack > .oc-n:first-child::before { display: block; top: 36px; left: -14px; right: auto; width: 12px; height: 0;
     border: 0; border-top: 1px solid var(--oc-line); border-radius: 0; }
+  body.d3 .oc-n::before, body.d3 .oc-k.stack > .oc-n::before, body.d3 .oc-n:only-child::before,
+  body.d3 .oc-k.stack > .oc-n:first-child::before { top: 40px; }
+  body.d3 .oc-scroll { cursor: auto; }
   body.d3 .oc-root > .oc-n::before { display: none; }
   body.d3 .oc-n.sug::before, body.d3 .oc-k.stack > .oc-n.sug::before { border-top-style: dashed; border-top-color: var(--oc-sug); }
   body.d3 .oc-grid { grid-template-columns: minmax(0, 1fr); }
   body.d3 .kn-pbar:has(.oc-collect) .kn-grow, body.d3 .oc-long { display: none; }
   body.d3 .kn-pbar:has(.oc-collect) .seg { flex: 1 0 100%; }
   body.d3 .kn-pbar:has(.oc-collect) .seg > a { flex: 1 1 0; text-align: center; }
-  body.d3 .kn-pbar .oc-edit-btn, body.d3 .kn-pbar .oc-collect { flex: 1 1 0; min-width: 0; }
+  body.d3 .kn-pbar .oc-edit-btn, body.d3 .kn-pbar .oc-collect { flex: 1 1 calc(50% - 8px); min-width: 0; box-sizing: border-box; }
   body.d3 .kn-pbar .oc-edit-btn, body.d3 .kn-pbar .oc-collect .btn { width: 100%; justify-content: center; }
   body.d3 .oc-pool-x { text-align: left; }
   body.d3 .oc-claude { flex-wrap: wrap; }

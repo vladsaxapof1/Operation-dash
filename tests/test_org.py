@@ -110,6 +110,7 @@ def test_people_org_page_move_and_accept_all(client):
     assert r.status_code == 200
     html = r.text
     assert "Claude предлагает 2 связи" in html and "oc-t sug" in html and "Ещё не в структуре" in html
+    assert 'action="/proposals/' in html and 'data-org-accept=' in html  # ✓ — форма, работает и без скрипта
     assert r.cookies.get("people_view") == "org"
 
     # круг через перенос — ошибка, без изменений
@@ -124,6 +125,10 @@ def test_people_org_page_move_and_accept_all(client):
     assert res["ok"] and len(res["done"]) == 2
     assert store.scalar("SELECT manager_id FROM people WHERE id=?", (p["Анна"],)) == p["Пётр"]
     assert not org.pending()
+
+    # ✓ на плитке — обычная форма: без скрипта она принимает связь через общий адрес предложений
+    html = client.get("/people?view=org").text
+    assert 'action="/proposals/' not in html  # предложений не осталось — форм ✓ нет
 
     # форма карточки: поле «Руководитель»
     client.post("/people", data={"pid": p["Иван"], "name": "Иван Петров", "manager": str(p["Пётр"])})

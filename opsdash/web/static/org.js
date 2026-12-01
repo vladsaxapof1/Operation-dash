@@ -17,7 +17,9 @@
   if (saved) {
     store(function () { sessionStorage.removeItem(SPOT); });
     window.scrollTo(0, saved.y || 0);
-    if (sc0) sc0.scrollLeft = saved.x || 0;
+  }
+  if (saved && saved.x && sc0) {
+    sc0.scrollLeft = saved.x;
   } else if (sc0 && sc0.scrollWidth > sc0.clientWidth) {
     // широкое дерево — верхняя плитка посередине экрана
     var top = sc0.querySelector(".oc-root > .oc-n > .oc-t");
@@ -76,9 +78,14 @@
     // принятая связь: пунктир становится линией, плитка — обычной. Перемещённым плиткам нужна перезагрузка
     var li = tile.closest(".oc-n");
     var moved = !tile.classList.contains("sug");
-    tile.classList.remove("sug", "ask");
+    tile.classList.remove("sug", "oc-ask");
     var q = tile.querySelector(".oc-q");
-    if (q) q.remove();
+    if (q) {
+      // видно, что нажатие сработало: вместо причины — «Принято», через секунду полоса уходит
+      q.classList.add("done");
+      q.innerHTML = '<p class="oc-qt">Принято</p>';
+      setTimeout(function () { q.remove(); }, reduce ? 600 : 1200);
+    }
     if (li) {
       li.classList.remove("sug");
       li.classList.add("settle");
@@ -87,7 +94,7 @@
   }
 
   function count() {
-    var left = wrap.querySelectorAll(".oc-q").length;
+    var left = wrap.querySelectorAll(".oc-q:not(.done)").length;
     if (!banner) return;
     if (!left) { banner.remove(); banner = null; return; }
     var b = banner.querySelector("b");
@@ -96,15 +103,17 @@
     if (b) b.textContent = "Claude предлагает " + left + " " + word;
   }
 
-  wrap.addEventListener("click", function (e) {
-    var yes = e.target.closest("[data-org-accept]");
-    var no = e.target.closest("[data-org-reject]");
+  // ✓ и ✕ — формы (без скрипта они уходят обычной отправкой); здесь — без перезагрузки страницы
+  wrap.addEventListener("submit", function (e) {
+    var form = e.target;
+    var yes = form.matches("[data-org-accept]") ? form : null;
+    var no = form.matches("[data-org-reject]") ? form : null;
     if (!yes && !no) return;
     e.preventDefault();
-    var btn = yes || no;
-    var pid = btn.getAttribute(yes ? "data-org-accept" : "data-org-reject");
-    var tile = btn.closest(".oc-t");
-    btn.disabled = true;
+    var pid = form.getAttribute(yes ? "data-org-accept" : "data-org-reject");
+    var tile = form.closest(".oc-t");
+    var btn = form.querySelector("button");
+    if (btn) btn.disabled = true;
     post(yes ? "/people/org/accept" : "/people/org/reject", { pid: pid }).then(function (res) {
       if (no) return reload();
       if (!res.ok) return reload("", (res.failed[0] || {}).error || "Не получилось");
@@ -118,7 +127,7 @@
     all.disabled = true;
     post("/people/org/accept", { all: 1 }).then(function (res) {
       // по дереву сверху вниз, с небольшой задержкой: связи «проявляются» от верха к исполнителям
-      var tiles = Array.prototype.slice.call(wrap.querySelectorAll(".oc-t.sug, .oc-t.ask"));
+      var tiles = Array.prototype.slice.call(wrap.querySelectorAll(".oc-t.sug, .oc-t.oc-ask"));
       var needReload = !res.ok || tiles.some(function (t) { return !t.classList.contains("sug") || !t.closest(".oc-n"); });
       tiles.forEach(function (t, i) { setTimeout(function () { settle(t); }, reduce ? 0 : i * 45); });
       var wait = reduce ? 0 : tiles.length * 45 + 600;
@@ -134,6 +143,31 @@
     none.disabled = true;
     post("/people/org/reject", { all: 1 }).then(function () { reload("Предложения отклонены"); });
   });
+
+  // ---------- карту тянут мышью за пустое место ----------
+  var pan = null;
+  if (sc0) {
+    sc0.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "touch" || e.button !== 0 || e.target.closest(".oc-t")) return;
+      pan = { x: e.clientX, y: e.clientY, left: sc0.scrollLeft, top: window.scrollY, id: e.pointerId, moved: false };
+    });
+    window.addEventListener("pointermove", function (e) {
+      if (!pan || e.pointerId !== pan.id) return;
+      var dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+      if (!pan.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+      if (!pan.moved) { pan.moved = true; sc0.classList.add("panning"); }
+      sc0.scrollLeft = pan.left - dx;
+      window.scrollTo(window.scrollX, pan.top - dy);
+      e.preventDefault();
+    });
+    var endPan = function (e) {
+      if (!pan || (e && e.pointerId !== pan.id)) return;
+      pan = null;
+      sc0.classList.remove("panning");
+    };
+    window.addEventListener("pointerup", endPan);
+    window.addEventListener("pointercancel", endPan);
+  }
 
   // Claude собирает структуру: заглядываем раз в 20 секунд, пока не закончит
   if (wrap.hasAttribute("data-org-busy")) setTimeout(function () { reload(); }, 20000);

@@ -179,6 +179,14 @@ body.d3 .kn-dg-doc > .kn-cap { margin: 0; }
 body.d3 .kn-pbar { margin-top: -4px; }
 body.d3 .kn-pbar .d3-search { height: 38px; flex: 0 1 280px; }
 body.d3 .kn-pbar select { width: auto; padding: 0 12px; }
+/* поиск и порядок — в одну строку с «Список | Структура» */
+body.d3 .kn-ptools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; margin: 0; }
+body.d3 .kn-ptools .d3-search { height: 38px; flex: 0 1 280px; min-width: 0; margin: 0; }
+body.d3 .kn-ptools select { width: auto; height: 38px; padding: 0 12px; }
+@media (max-width: 760px) {
+  body.d3 .kn-ptools { flex-wrap: nowrap; }
+  body.d3 .kn-ptools .d3-search, body.d3 .kn-ptools select { flex: 1 1 calc(50% - 4px); min-width: 0; box-sizing: border-box; }
+}
 body.d3 .kn-pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 body.d3 .kn-p { min-width: 0; box-sizing: border-box; padding: 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line-card);
   display: flex; flex-direction: column; gap: 14px; color: var(--text); }

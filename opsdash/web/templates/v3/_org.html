@@ -6,8 +6,8 @@
 {% macro tile(p, n=none) %}
 {%- set pr = n.proposal if n else p.org_proposal -%}
 {%- set sug = n and n.suggested -%}
-<div class="oc-t{{ ' sug' if sug }}{{ ' ask' if pr and not sug }}" data-person="{{ p.id }}" data-name="{{ p.name }}">
-  <a class="oc-main" href="?view=org&person={{ p.id }}" data-dlg-open="person-{{ p.id }}">
+<div class="oc-t{{ ' sug' if sug }}{{ ' oc-ask' if pr and not sug }}" data-person="{{ p.id }}" data-name="{{ p.name }}">
+  <a class="oc-main" href="?view=org&person={{ p.id }}" data-dlg-open="person-{{ p.id }}" title="{{ p.name }}{% if p.role %} · {{ p.role }}{% endif %}">
     <span class="kn-av" aria-hidden="true">{{ (p.name.split(' ') | map('first') | join(''))[:2] | upper }}</span>
     <span class="oc-tx"><b>{{ p.name }}</b><span>{{ p.role or 'роль не указана' }}</span></span>
   </a>
@@ -15,11 +15,12 @@
   {% if pr %}
   {%- set mid = pr.payload.manager_id -%}
   {%- set other = tree.by_id.get(mid) if mid else none -%}
+  {%- set why = pr.reason ~ ((' «' ~ pr.payload.quote ~ '»') if pr.payload.quote else '') -%}
+  {#- ✓ и ✕ — обычные формы: работают и без скрипта; org.js перехватывает их и меняет плитку на месте #}
   <div class="oc-q" data-proposal="{{ pr.id }}">
-    <span class="oc-qt">{% if sug %}{{ pr.reason }}{% elif pr.payload.outside %}Claude: вне структуры{% elif other %}Claude: руководитель {{ other.name }}{% endif %}</span>
-    {{ ui.help(pr.reason ~ ((' «' ~ pr.payload.quote ~ '»') if pr.payload.quote else '')) }}
-    <button type="button" class="oc-yes" data-org-accept="{{ pr.id }}" title="Принять" aria-label="Принять: {{ pr.title }}">{{ icons.icon('check', 15) }}</button>
-    <button type="button" class="oc-no" data-org-reject="{{ pr.id }}" title="Отклонить" aria-label="Отклонить: {{ pr.title }}">{{ icons.icon('close', 15) }}</button>
+    <p class="oc-qt" title="{{ why }}">{% if not sug %}<b>{% if pr.payload.outside %}Claude: вне структуры{% elif other %}Claude: руководитель {{ other.name }}{% endif %}</b> {% endif %}{{ pr.reason }}</p>
+    <form method="post" action="/proposals/{{ pr.id }}/approve" class="oc-f" data-org-accept="{{ pr.id }}"><button class="oc-yes" title="Принять" aria-label="Принять: {{ pr.title }}">{{ icons.icon('check', 16) }}</button></form>
+    <form method="post" action="/proposals/{{ pr.id }}/reject" class="oc-f" data-org-reject="{{ pr.id }}"><button class="oc-no" title="Отклонить" aria-label="Отклонить: {{ pr.title }}">{{ icons.icon('close', 16) }}</button></form>
   </div>
   {% endif %}
 </div>

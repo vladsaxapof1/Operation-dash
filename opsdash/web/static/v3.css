@@ -130,7 +130,10 @@ body.d3 .side-links a { color: var(--muted); }
 body.d3 .side-links a.active, body.d3 .side-links a:hover { color: var(--text); text-decoration: none; }
 body.d3 .side-foot p { margin: 0; font-size: 12px; color: var(--cap); line-height: 1.5; }
 @media (min-width: 761px) { body.d3 .sidebar { display: flex; flex-direction: column; } }  /* уже — нижняя панель */
-body.d3 .main { padding: 24px 32px 48px; min-width: 0; }
+/* во всю ширину окна: на большом мониторе справа не остаётся пустой полосы (раньше — не шире 1192 px из style.css).
+   Длинный текст держит свою ширину внутри раздела */
+body.d3 .main { padding: 24px 32px 48px; min-width: 0; max-width: none; }
+body.d3.page-settings .main { max-width: 1192px; }  /* строка «подпись · переключатель» дальше не растягивается */
 /* свёрнутое меню — полоска иконок 64 px. В классическом оно раскрывается поверх страницы при наведении; в новом
    остаётся узким всегда, название раздела — подсказкой у иконки (title). Группы — короткими линиями, счётчики —
    точкой в углу иконки, низ меню (Журнал, Справка, версия) спрятан */
