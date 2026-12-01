@@ -1,12 +1,11 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "_icons.html" as icons %}
-{% block title %}{{ chat.title if chat else 'Спросить ' ~ ai_name }}{% endblock %}
+{% block title %}{{ chat.title if chat else 'Спросить PULSE' }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/v3-ask.css?v={{ static_v }}">{% endblock %}
 {% block content %}
 {#- «Спросить Claude», новый дизайн (макеты Ask, AskStates): слева разговоры по дням, справа разговор колонкой
     до 760 px; поле вопроса прижато к низу. Пустой чат — подсказка, примеры и поле по центру #}
-{% set spark %}<svg class="ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg>{% endset %}
 
 {#- поле вопроса: одно и то же в пустом чате и в разговоре; имена полей и data-* — для app.js и /ask/send #}
 {% macro ask_form() %}
@@ -16,7 +15,7 @@
         <div class="a3-box">
           <div class="a3-ctx" data-ctx-list>{% for c in prefill %}<span class="chip acc ctx-chip">{{ c.label }}<input type="hidden" name="ctx" value="{{ c.type }}:{{ c.ref or c.id or c.path }}"><button type="button" data-ctx-remove aria-label="Убрать">✕</button></span>{% endfor %}</div>
           <label for="a3-text" class="sr-only">Вопрос</label>
-          <textarea id="a3-text" name="text" rows="2" data-ask-text placeholder="{{ 'Спросите ещё: ' ~ ai_name ~ ' помнит этот разговор' if chat else 'Спросите о встречах, задачах, переписке, документах…' }}"{{ ' autofocus' if not chat or prefill }}></textarea>
+          <textarea id="a3-text" name="text" rows="2" data-ask-text placeholder="{{ 'Спросите ещё: PULSE помнит этот разговор' if chat else 'Спросите о встречах, задачах, переписке, документах…' }}"{{ ' autofocus' if not chat or prefill }}></textarea>
           <div class="a3-bar">
             <details class="a3-add" data-ask-add>
               <summary class="a3-ib" title="Приложить встречу, задачу, документ или файл" aria-label="Приложить контекст">{{ icons.icon('plus', 18) }}</summary>
@@ -37,28 +36,29 @@
             <span class="a3-grow"></span>
             <select name="model" class="a3-model" title="{{ 'Насколько глубоко думать ChatGPT: «максимум» и «подробно» подходят для разборов и длинных ответов, «быстро» для коротких вопросов' if ai_name == 'ChatGPT' else 'Модель Claude: Fable и Opus подходят для разборов и длинных ответов, Sonnet и Haiku для коротких вопросов' }}" aria-label="Модель">
               {% for key, title in models.items() %}<option value="{{ key }}" {{ 'selected' if model == key }}>{{ title }}</option>{% endfor %}</select>
+            {#- кнопка голоса есть всегда: голос не установлен — откроется окно с установкой (voice-mode.js) #}<button type="button" class="a3-ib" data-voice-open data-voice-ready="{{ 1 if voice_ready else 0 }}" title="Разговор голосом: спрашиваете вслух, ответ читает голос" aria-label="Разговор голосом"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></button>
             <button type="button" class="a3-ib" data-mic title="Надиктовать: текст появляется по фразам; распознаёт Whisper на этом компьютере" aria-label="Надиктовать">{{ icons.icon('meetings', 18) }}</button>
             <button class="a3-ib a3-send" data-ask-send title="Отправить (Ctrl+Enter)" aria-label="Отправить"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
           </div>
         </div>
         <input type="hidden" name="effort" value="{{ effort }}">
-        <div class="a3-under" title="Карточки, встречи и сообщения коллегам {{ ai_name }} только предлагает: под ответом будут «Да / Нет»">Ctrl+Enter отправить · {{ ai_name }} отвечает только по вашим данным и называет источник</div>
+        <div class="a3-under" title="Карточки, встречи и сообщения коллегам PULSE только предлагает: под ответом будут «Да / Нет»">Ctrl+Enter отправить · PULSE отвечает только по вашим данным и называет источник</div>
       </form>
     </div>
 {% endmacro %}
 
-<h1 class="sr-only">Спросить {{ ai_name }}</h1>
+<h1 class="sr-only">Спросить PULSE</h1>
 <div class="a3">
   <aside class="a3-side" aria-label="Разговоры">
-    <a class="btn a3-new" href="/ask">{{ icons.icon('plus', 16) }}Новый разговор</a>
+    {#- как в Claude: «Новый разговор», поиск и разговоры — строками одного вида; у разговора только название #}
+    <a class="a3-new" href="/ask">{{ icons.icon('plus', 16) }}Новый разговор</a>
     {% if chats %}<label class="d3-search a3-find">{{ icons.icon('search', 16) }}<input type="search" placeholder="Поиск по разговорам" aria-label="Поиск по разговорам" data-ask-find></label>{% endif %}
     {% for label, group in chat_days %}
     <div class="a3-gl" data-ask-day>{{ label }}</div>
     <ul class="a3-list">
       {% for c in group %}
-      <li data-ask-item="{{ (c.title or '') | lower }}"><a class="a3-q{{ ' on' if chat and chat.id == c.id }}" href="/ask/{{ c.id }}"{% if chat and chat.id == c.id %} aria-current="page"{% endif %}>
-        <b>{{ c.title or 'Без названия' }}</b>
-        <span>{% if c.n > 1 %}{{ c.n }} {{ plural(c.n, 'вопрос', 'вопроса', 'вопросов') }} · {% endif %}{{ c.time }}</span></a></li>
+      <li data-ask-item="{{ (c.title or '') | lower }}"><a class="a3-q{{ ' on' if chat and chat.id == c.id }}" href="/ask/{{ c.id }}"{% if chat and chat.id == c.id %} aria-current="page"{% endif %} title="{{ c.title or 'Без названия' }}{{ ' · ' ~ c.time if c.time }}">
+        <b>{{ c.title or 'Без названия' }}</b></a></li>
       {% endfor %}
     </ul>
     {% else %}
@@ -79,14 +79,14 @@
       {% if m.role == 'user' %}
       <div class="a3-qb">
         {% if m.text %}<div class="a3-qt">{{ m.text }}</div>{% endif %}
-        {% if m.context %}<div class="a3-qc">контекст: {% for c in m.context %}{% if c.href %}<a href="{{ c.href }}">{{ c.label }}</a>{% else %}{{ c.label }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+        {% set said = m.context | selectattr("type", "equalto", "voice") | list %}{% set attached = m.context | rejectattr("type", "equalto", "voice") | list %}{% if said and not attached %}<div class="a3-qc">голосом</div>{% endif %}{% if attached %}<div class="a3-qc">{{ "голосом · " if said }}контекст: {% for c in attached %}{% if c.href %}<a href="{{ c.href }}">{{ c.label }}</a>{% else %}{{ c.label }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
       </div>
       {% elif m.status == 'running' %}
       {#- ответ пишется: app.js раз в секунду перезаписывает шаги ([data-live-steps] — по div на шаг) и текст #}
       <div class="a3-a running" data-ask-live="{{ chat.id }}" aria-live="polite">
         <div class="a3-steps">
           <div class="a3-steps-done" data-live-steps>{% for s in m.steps %}<div>{{ s }}</div>{% endfor %}</div>
-          <div class="a3-step-now"><span class="a3-spin" aria-hidden="true"></span>{{ ai_name }} <span data-live-state>{{ 'пишет ответ' if m.text else 'думает' }}</span>…</div>
+          <div class="a3-step-now"><span class="a3-spin" aria-hidden="true"></span>PULSE <span data-live-state>{{ 'пишет ответ' if m.text else 'думает' }}</span>…</div>
         </div>
         <div class="a3-live" data-live-text>{{ m.text }}</div>
         {#- пока текста ответа нет — скелетон абзаца; появился первый текст — скелетон прячет CSS (.a3-live:not(:empty) + .a3-skel) #}
@@ -96,7 +96,7 @@
       </div>
       {% else %}
       <div class="a3-a" data-copy-scope>
-        {% if m.steps %}<details class="a3-blk"><summary>{{ icons.icon('check', 16) }}<span class="a3-grow">Что делал {{ ai_name }} · {{ m.steps | length }} {{ plural(m.steps | length, 'шаг', 'шага', 'шагов') }}</span>{{ icons.icon('chevron', 16) }}</summary>
+        {% if m.steps %}<details class="a3-blk"><summary>{{ icons.icon('check', 16) }}<span class="a3-grow">Что делал PULSE · {{ m.steps | length }} {{ plural(m.steps | length, 'шаг', 'шага', 'шагов') }}</span>{{ icons.icon('chevron', 16) }}</summary>
           <div class="a3-blk-b">{% for s in m.steps %}<div>{{ s }}</div>{% endfor %}</div></details>{% endif %}
         {% if m.text %}<div class="doc a3-text">{{ m.text | md | safe }}</div><textarea hidden data-copy>{{ m.text }}</textarea>{% endif %}
         {% if m.status == 'failed' %}
@@ -130,25 +130,15 @@
     </div>
     {{ ask_form() }}
     {% else %}
-    {#- пустой чат: знак, вопрос, подсказка, примеры и поле — одним блоком по центру #}
-    <div class="a3-empty">
-      <span class="a3-eic">{{ spark }}</span>
-      <div class="a3-empty-t">
-        <div class="a3-empty-h">О чём спросить {{ ai_name }}?</div>
-        <p>{{ ai_name }} читает ваши встречи, задачи, переписку и документы. Приложите встречу или файл через «+»: {{ ai_name }} прочитает расшифровку целиком, а не только разбор.</p>
-      </div>
-      <div class="a3-sugs">
-        {% for label, q in [('Решения встречи по каждой метрике', 'Распиши решения этой встречи по каждой метрике: что было, на что поменяли, кто предложил — с отметками времени'),
-                            ('Мои задачи на этой неделе', 'Какие у меня задачи на этой неделе и что из них просрочено?'),
-                            ('О чём договорились с Петром', 'Что обсуждали с Петром за последний месяц и о чём договорились?'),
-                            ('Ответ Олегу про бюджет', 'Подготовь ответ Олегу про бюджет — по переписке и документам')] %}
-        <button type="button" class="a3-sug" data-ask-example="{{ q }}" title="{{ q }}">{{ label }}</button>
-        {% endfor %}
-      </div>
+    {#- пустой чат, как в Claude: знак PULSE и вопрос одной строкой, под ними поле. Без подложки, подсказок и примеров:
+        всё, что нужно для вопроса, есть в самом поле («+», модель, микрофон, голос) #}
+    <div class="a3-hero">
+      <h2 class="a3-hero-h"><span class="brand-mark a3-hero-mark" aria-hidden="true">P</span>О чём спросить PULSE?</h2>
       {{ ask_form() }}
     </div>
     {% endif %}
   </section>
 </div>
 {{ ui.task_datalist() }}
+{% include "_voice_overlay.html" %}
 {% endblock %}

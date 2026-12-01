@@ -26,7 +26,7 @@ from markupsafe import Markup
 from markdown.extensions.toc import slugify_unicode
 from jinja2 import TemplateNotFound
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
@@ -2023,16 +2023,32 @@ def _ask_page(request: Request, chat_id: int | None, prefill: list[dict]):
                   items=chat.messages(chat_id) if current else [], prefill=chat.describe(prefill), meetings=meetings,
                   models=chat.model_labels(), model=last.get("model") or "opus", efforts=chat.EFFORTS,
                   effort=config.load_settings()["claude"].get("chat_effort") or "", describe=proposals.describe,
-                  chat_days=_chat_days(chats), q=request.query_params.get("q", "").strip())
+                  chat_days=_chat_days(chats), q=request.query_params.get("q", "").strip(), voice_ready=_voice_ready())
+
+
+def _voice_ready() -> bool:
+    """Кнопка голосового режима в «Спросить» — только когда модуль озвучки поставлен и проверен (opsdash.tts)."""
+    from opsdash import tts
+
+    try:
+        return tts.ready()
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _chat_days(chats: list[dict]) -> list[tuple[str, list[dict]]]:
-    """Разговоры «Спросить Claude» по дням: «Сегодня», «Вчера», дата."""
+    """Разговоры «Спросить PULSE» крупными группами, как в Claude и ChatGPT: «Сегодня», «Вчера», «Последние 7 дней»,
+    «Последние 30 дней», «Раньше». По дням выходил десяток заголовков на один-два разговора. Время — в подсказке."""
     tz, out = config.tz(), []
+    today = config.now().astimezone(tz).date()
     for c in chats:
         ts = store.parse_ts(c["updated"])
-        label = _day_label(ts.astimezone(tz).date()).split(",")[0].capitalize() if ts else "Раньше"
-        c["time"] = ts.astimezone(tz).strftime("%H:%M") if ts else ""
+        day = ts.astimezone(tz).date() if ts else None
+        age = (today - day).days if day else None
+        label = ("Сегодня" if age is not None and age <= 0 else "Вчера" if age == 1 else "Последние 7 дней" if age is not None
+                 and age < 7 else "Последние 30 дней" if age is not None and age < 30 else "Раньше")
+        c["time"] = (ts.astimezone(tz).strftime("%H:%M") if age is not None and age <= 1 else
+                     ts.astimezone(tz).strftime("%d.%m")) if ts else ""
         if not out or out[-1][0] != label:
             out.append((label, []))
         out[-1][1].append(c)
@@ -2152,6 +2168,68 @@ async def ask_voice(audio: UploadFile = File(...), prompt: str = Form("")):
     finally:
         tmp.unlink(missing_ok=True)
     return {"text": text}
+
+
+# голосовой режим (opsdash.tts): вопрос голосом → тот же «Спросить», ответ читает Silero на этом компьютере
+@app.post("/api/ask/voice/turn")
+def ask_voice_turn(text: str = Form(""), chat_id: int = Form(0)):
+    """Реплика в голосовом режиме: вопрос с пометкой «голосом» (chat.VOICE) — Claude пишет ответ для слуха."""
+    from opsdash import chat
+
+    text = text.strip()
+    if not text:
+        return JSONResponse({"error": "Пустой вопрос"}, status_code=400)
+    if chat_id and not chat.get(chat_id):
+        chat_id = 0
+    model = (config.load_settings().get("voice_mode") or {}).get("model")
+    model = model if model in chat.MODELS else "sonnet"
+    # новый разговор — с моделью голосового режима; в прежнем модель не трогаем: её выбрали для этого чата
+    cid = chat_id or chat.create(chat.title_for(text, [chat.VOICE]), model, "")
+    cid, answer = chat.ask(cid, text, [dict(chat.VOICE)], None)
+    return {"chat_id": cid, "message_id": answer}
+
+
+@app.post("/api/ask/speak")
+async def ask_speak(text: str = Form(""), voice: str = Form(""), rate: str = Form(""), pitch: str = Form("")):
+    """Фраза ответа → звук (WAV). Пустые voice/rate/pitch — из настроек; заданные — для «Послушать» в настройках."""
+    from opsdash import tts
+
+    if not tts.ready():
+        return JSONResponse({"error": "Голосовой режим не установлен: Настройки → Подключения → Claude"}, status_code=409)
+    try:
+        data = await run_in_threadpool(tts.synth, text[:4000], None, voice=voice or None, rate=rate or None,
+                                       pitch=pitch or None)
+    except Exception as e:  # noqa: BLE001 — покажем в окне голосового режима
+        return JSONResponse({"error": f"Не получилось озвучить: {e}"}, status_code=500)
+    return Response(data, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/ask/speak/warm")
+def ask_speak_warm():
+    """Открыли голосовой режим — загружаем и Whisper, и голос, пока человек говорит первую фразу."""
+    from opsdash import transcribe, tts
+
+    threading.Thread(target=transcribe.warm, daemon=True, name="whisper-warm").start()
+    threading.Thread(target=tts.warm, daemon=True, name="tts-warm").start()
+    return {"ok": True}
+
+
+@app.get("/api/ask/voice/status")
+def ask_voice_status():
+    """Окно «Разговор голосом» в «Спросить»: стоит ли модуль голоса, как идёт установка (этап и проценты)."""
+    from opsdash import tts
+
+    return tts.offer()
+
+
+@app.post("/api/ask/voice/install")
+def ask_voice_install():
+    """«Установить» прямо из «Спросить» — та же установка, что в настройках, в фоне без перезапуска PULSE."""
+    from opsdash import tts
+
+    if not tts.ready():
+        tts.start_install()
+    return tts.offer()
 
 
 # --- встречи ---------------------------------------------------------------------

@@ -665,6 +665,12 @@ def job_housekeeping(**_) -> str:
         embed.release_if_idle()
     except Exception:  # noqa: BLE001
         pass
+    try:  # голос голосового режима (opsdash.tts) — около 300 МБ памяти, если 10 минут не говорили
+        from opsdash import tts
+
+        tts.release_if_idle()
+    except Exception:  # noqa: BLE001
+        pass
     try:
         bot.flush_outbox()
     except Exception:  # noqa: BLE001
@@ -809,7 +815,7 @@ TITLES = {
     "stale": "Напоминания: Kaiten без движения",
     "ask": "Вопрос из Telegram (Claude)",
     "voice": "Голосовое из Telegram",
-    "chat": "Спросить Claude",
+    "chat": "Спросить PULSE",
     "agent-brief": "Промт для агента (Claude)",
     "task-log": "Ход задачи (Claude)",
     "housekeeping": "Обслуживание",

@@ -169,6 +169,11 @@ def panel_context(tab: str, settings: dict, sort: str = "recent") -> dict:
         from opsdash import usage
 
         out["usage"], out["limits"] = usage.summary(), usage.limits()
+        from opsdash import tts
+
+        out["tts"] = tts.offer()  # голосовой режим «Спросить»: модуль по кнопке, голос, темп, высота
+        out["tts_voices"], out["tts_rates"], out["tts_pitches"] = tts.VOICES, tts.RATES, tts.PITCHES
+        out["tts_sample"] = tts.SAMPLE
     elif tab == "recordings":
         from opsdash import recordings
 
@@ -961,6 +966,34 @@ def register(app: FastAPI, render, back) -> None:
             return back(request, err="Модуль уже устанавливается", to=to)
         return back(request, "Устанавливаю модуль разметки на видеокарте. Это займёт несколько минут, "
                              "PULSE можно не закрывать", to=to)
+
+    # --- голосовой режим «Спросить» (opsdash.tts) ---
+
+    @app.post("/settings/voice-mode")
+    def voice_mode_module(request: Request, action: str = Form("install")):
+        """Модуль голосового режима: поставить в фоне или удалить."""
+        from opsdash import tts
+
+        if action == "remove":
+            try:
+                tts.remove()
+            except tts.InstallError as e:
+                return back(request, err=f"Не удалено: {e}")
+            return back(request, "Голосовой режим удалён")
+        if not tts.start_install():
+            return back(request, err="Голосовой режим уже устанавливается")
+        return back(request, "Устанавливаю голосовой режим. Это займёт пару минут, PULSE можно не закрывать")
+
+    @app.post("/settings/voice-mode/save")
+    def voice_mode_save(request: Request, voice: str = Form("eugene"), rate: str = Form("medium"),
+                        pitch: str = Form("medium"), model: str = Form("sonnet")):
+        from opsdash import tts
+
+        config.update_settings("voice_mode", {
+            "voice": voice if voice in tts.VOICES else "eugene", "rate": rate if rate in tts.RATES else "medium",
+            "pitch": pitch if pitch in tts.PITCHES else "medium",
+            "model": model if model in ("sonnet", "haiku", "opus") else "sonnet"})
+        return back(request, "Сохранено")
 
     # --- документы ---
 

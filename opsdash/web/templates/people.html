@@ -92,7 +92,7 @@
             {%- if p.email %} · <a href="mailto:{{ p.email }}">{{ p.email }}</a>{% else %} · <span class="muted">почта не привязана</span>{% endif %}
             {%- if p.ymessenger %} · ЯМ {{ p.ymessenger }}{% endif %}</div>
         </div>
-        <a class="btn" href="/ask?person={{ p.id }}" title="Спросить Claude об этом человеке: задачи, встречи, переписка">{{ icons.icon('ask', 16) }}Спросить Claude</a>
+        <a class="btn" href="/ask?person={{ p.id }}" title="Спросить PULSE об этом человеке: задачи, встречи, переписка">{{ icons.icon('ask', 16) }}Спросить PULSE</a>
         <button type="button" class="dlg-x" data-dlg-close aria-label="Закрыть">{{ icons.icon('close', 18) }}</button>
       </div>
       <div class="pp-grid">

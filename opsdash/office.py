@@ -58,8 +58,8 @@ DESKS = [
      "link": ("/memory", "Память")},
     {"key": "bot", "title": "Дежурный", "what": "Отвечает на вопросы и голосовые в Telegram-боте",
      "jobs": ["ask", "voice"], "run": [], "link": None},
-    {"key": "chat", "title": "Собеседник", "what": "Отвечает в разделе «Спросить Claude», собирает промты для агентов",
-     "jobs": ["chat", "agent-brief"], "run": [], "link": ("/ask", "Спросить Claude")},
+    {"key": "chat", "title": "Собеседник", "what": "Отвечает в разделе «Спросить PULSE», собирает промты для агентов",
+     "jobs": ["chat", "agent-brief"], "run": [], "link": ("/ask", "Спросить PULSE")},
 ]
 TRACKED = {job for desk in DESKS for job in desk["jobs"]}  # сбор не пишем: он раз в 15 минут, хватит таблицы jobs
 # рабочее место «Курьер»: сборщики без Claude — (задание, раздел настроек, название)

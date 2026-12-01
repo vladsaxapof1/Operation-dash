@@ -28,7 +28,7 @@
               ("decisions", "/decisions", "Решения", decisions_attention),
               ("digests", "/digests", "Дайджесты", 0), ("people", "/people", "Люди", 0)]
              + ([("docs", "/docs", "Документы", 0)] if sections_on.docs else [])),
-  (ai_name or "Claude", [("ask", "/ask", "Спросить " ~ (ai_name or "Claude"), 0), ("skills", "/skills", "Навыки", 0),
+  (ai_name or "Claude", [("ask", "/ask", "Спросить PULSE", 0), ("skills", "/skills", "Навыки", 0),
                          ("office", "/office", "Офис", 0)]),
 ] %}
 {% set nav_system = [("settings", "/settings", "Настройки", 0), ("journal", "/journal", "Журнал", 0), ("help", "/help", "Справка", 0)] %}
@@ -122,5 +122,6 @@
 <script src="/static/day.js?v={{ static_v }}"></script>
 <script src="/static/agents.js?v={{ static_v }}"></script>
 <script src="/static/memory.js?v={{ static_v }}"></script>
+<script src="/static/voice-mode.js?v={{ static_v }}"></script>
 </body>
 </html>

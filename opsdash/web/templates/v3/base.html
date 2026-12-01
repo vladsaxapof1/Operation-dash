@@ -33,7 +33,7 @@
     «Нужно от вас» есть срочное; остальные — серые #}
 {% set active_key = {'tasks': 'commitments', 'project': 'commitments', 'kb': 'memory'}.get(nav, nav) %}
 {% set nav_groups = [
-  ("", [("home", "/", "Сводка", feed_count), ("ask", "/ask", "Спросить " ~ (ai_name or "Claude"), 0)]),
+  ("", [("home", "/", "Сводка", feed_count), ("ask", "/ask", "Спросить PULSE", 0)]),
   ("Работа", [("commitments", "/commitments", "Задачи", tasks_count), ("calendar", "/calendar", "Календарь", 0),
               ("meetings", "/meetings", "Встречи", 0), ("chats", "/chats", "Переписка", 0)]),
   ("Память", [("memory", "/memory", "Память", 0), ("decisions", "/decisions", "Решения", decisions_attention),
@@ -138,5 +138,6 @@
 <script src="/static/day.js?v={{ static_v }}"></script>
 <script src="/static/agents.js?v={{ static_v }}"></script>
 <script src="/static/memory.js?v={{ static_v }}"></script>
+<script src="/static/voice-mode.js?v={{ static_v }}"></script>
 </body>
 </html>

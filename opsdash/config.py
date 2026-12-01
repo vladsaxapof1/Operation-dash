@@ -64,6 +64,8 @@ DEFAULTS: dict = {
     # кто работает в PULSE: claude — Claude Code, chatgpt — Codex из приложения ChatGPT (opsdash.codex).
     # Одновременно — только один: переключили посреди задания — новый ждёт, пока прежний его закончит (brain.turn)
     "ai": {"engine": "claude"},
+    # голосовой режим «Спросить» (opsdash.tts): голос Silero, темп и высота; model — модель Claude для новых голосовых чатов
+    "voice_mode": {"voice": "eugene", "rate": "medium", "pitch": "medium", "model": "sonnet"},
     "chatgpt": {
         "path": "",
         "model": "",  # пусто — модель, которую Codex выбирает сам для аккаунта ChatGPT

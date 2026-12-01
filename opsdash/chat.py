@@ -28,6 +28,16 @@ EFFORTS = {"": "Рассуждение: авто", "low": "Рассуждени�
            "high": "Рассуждение: глубокое", "xhigh": "Рассуждение: очень глубокое", "max": "Рассуждение: максимум"}
 IMAGES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 HISTORY = 8  # если сессию Claude продолжить нельзя — сколько прошлых реплик пересказать в новой
+# голосовой режим (opsdash.tts): вопрос распознан из речи, ответ прочитает голос — пишем его для слуха
+VOICE = {"type": "voice"}
+VOICE_PROMPT = (
+    "Директор говорит с тобой голосом: вопрос распознан из речи (возможны ошибки распознавания — пойми по смыслу), "
+    "ответ прочитает голос. Отвечай как в разговоре: не больше трёх коротких предложений (до 50 слов), главное первым, "
+    "одним абзацем — остальное директор спросит сам. Без таблиц, списков, "
+    "заголовков, жирного, ссылок и номеров задач и карточек. Числа, даты и время пиши словами («пятого декабря», "
+    "«в одиннадцать тридцать», «полтора миллиона»), латинские названия — русскими буквами, как их произносят "
+    "(«Кайтен», «Ноушн»). Если для ответа надо что-то поискать, сначала одной фразой скажи, что смотришь. "
+    "Если нужен длинный разбор, скажи суть и предложи посмотреть подробности в чате.\n\n")
 
 _procs: dict[int, object] = {}  # id ответа → процесс Claude: чтобы его можно было остановить
 _stopped: set[int] = set()
@@ -168,6 +178,9 @@ def describe(items: list[dict]) -> list[dict]:
             ch = store.row("SELECT title FROM chats WHERE source=? AND chat_id=?", tuple(c["ref"].split("|", 1)))
             c["label"] = f"чат «{(ch or {}).get('title') or c['ref']}»"
             c["href"] = f"/chats?chat={quote(c['ref'])}" if ch else None
+        elif c["type"] == "voice":
+            c["label"] = "голосом"
+            c["href"] = None
         else:
             c["label"] = f"файл «{c['name']}»"
             c["href"] = None
@@ -346,6 +359,25 @@ def _history(chat_id: int, before: int) -> str:
     return "Начало этого разговора (прежняя сессия недоступна):\n" + "\n\n".join(lines) + "\n\n"
 
 
+def _snapshot() -> str:
+    """Для голосового вопроса — сразу день и встречи на сегодня: на «что у меня сегодня?» Claude ответит без поиска,
+    а это 5–6 секунд из ~10 до первого слова (замер 01.12.2026)."""
+    import subprocess
+    import sys
+
+    parts = []
+    for title, argv in (("./ops day", ["day"]), ("./ops calendar --days 1", ["calendar", "--days", "1"])):
+        try:
+            res = subprocess.run([sys.executable, "-m", "opsdash", *argv], capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace", cwd=str(config.APP_DIR), timeout=20,
+                                 creationflags=0x08000000 if sys.platform == "win32" else 0)
+            if res.returncode == 0 and res.stdout.strip():
+                parts.append(f"$ {title}\n{res.stdout.strip()[:4000]}")
+        except Exception:  # noqa: BLE001 — без среза Claude поищет сам
+            continue
+    return ("Срез на сейчас (уже выполнено за тебя, повторять не нужно):\n" + "\n\n".join(parts) + "\n\n") if parts else ""
+
+
 def run(message_id: int) -> str:
     """Задание «chat»: ответить на вопрос перед ответом message_id, показывая ход работы."""
     m = store.row("SELECT * FROM ask_messages WHERE id=?", (message_id,))
@@ -358,13 +390,15 @@ def run(message_id: int) -> str:
                   (chat["id"], message_id))
     context = store.loads(q["context"], []) if q else []
     question = q["text"] if q else ""
+    voice = any(c.get("type") == "voice" for c in context)
     prompt_tail = (
-        _context_prompt(context)
+        (VOICE_PROMPT + _snapshot() if voice else "")
+        + _context_prompt(context)
         + f"Если создаёшь предложения (./ops propose ...), указывай --batch chat:{message_id} — кнопки «Да / Нет» "
         "появятся под твоим ответом.\n\n"
         + f"Вопрос: {question or '(без текста — разберись с приложенным)'}"
     )
-    head = ("Директор пишет тебе в разделе «Спросить Claude» на дашборде PULSE (веб, не Telegram). "
+    head = ("Директор пишет тебе в разделе «Спросить PULSE» на дашборде PULSE (веб, не Telegram). "
             "Действуй по навыку chat (.claude/skills/chat/SKILL.md).\n\n")
     steps: list[str] = []
     state = {"saved": 0.0, "text": ""}

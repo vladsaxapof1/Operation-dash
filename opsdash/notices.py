@@ -173,10 +173,8 @@ def summary(name: str, args: dict, result: str, error: str | None) -> dict | Non
         if result == "ответ готов":
             m = store.row("SELECT c.id, c.title FROM ask_messages m JOIN ask_chats c ON c.id=m.chat_id WHERE m.id=?",
                           (args.get("message_id"),))
-            if m:
-                from opsdash import brain
-
-                return done(f"{brain.name()} ответил", f"«{m['title']}»", f"/ask/{m['id']}")
+            if m:  # от имени PULSE, как и весь раздел «Спросить PULSE»: какая модель отвечала — не важно
+                return done("PULSE ответил", f"«{m['title']}»", f"/ask/{m['id']}")
     elif name == "agent-brief":
         b = store.row("SELECT commitment_id FROM task_agents WHERE id=?", (args.get("brief_id"),))
         if result == "промт готов" and b:

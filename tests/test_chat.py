@@ -188,7 +188,7 @@ def test_files_and_labels(settings_with):
 def test_ask_pages(fake_claude, client):
     _meeting()
     page = client.get("/ask?meeting=m1").text
-    assert "Спросить Claude" in page and 'value="meeting:m1"' in page and "встреча «Продажи на ноябрь» 28.10" in page
+    assert "Спросить PULSE" in page and 'value="meeting:m1"' in page and "встреча «Продажи на ноябрь» 28.10" in page
     assert 'href="/ask"' in client.get("/").text  # пункт меню
     assert "/ask?meeting=m1" in client.get("/meetings/m1").text
     r = client.post("/ask/send", data={"text": "Что решили?", "ctx": ["meeting:m1"], "model": "opus"},
@@ -255,3 +255,16 @@ def test_dictation_phrase(monkeypatch, settings_with, tmp_path):
     assert transcribe.transcribe_short(phrase, prompt="Что решили") == "по складу?"
     assert transcribe.transcribe_short(phrase) == ""  # Whisper «досочинил» титры на тишине
     assert calls == [(False, "Что решили"), (False, None)]  # без пословных отметок — быстрее
+
+
+def test_chat_groups_by_period(monkeypatch):
+    """Слева разговоры крупными группами, как в Claude и ChatGPT, а не заголовком на каждый день."""
+    from datetime import datetime, timedelta, timezone
+
+    from opsdash.web import app as web
+
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(config, "now", lambda settings=None: now)
+    chats = [{"updated": (now - timedelta(days=d)).isoformat()} for d in (0, 1, 2, 6, 7, 29, 30, 90)]
+    groups = [(label, len(items)) for label, items in web._chat_days(chats)]
+    assert groups == [("Сегодня", 1), ("Вчера", 1), ("Последние 7 дней", 2), ("Последние 30 дней", 2), ("Раньше", 2)]

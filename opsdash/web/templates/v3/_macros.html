@@ -580,7 +580,7 @@
         <form class="inline" method="post" action="/commitments/{{ c.id }}"><input type="hidden" name="status" value="open"><button class="btn">Вернуть в работу</button></form>
         {% endif %}
         <span class="grow"></span>
-        <a class="btn" href="/ask?task={{ c.id }}" title="Спросить Claude об этой задаче: что по ней было на встречах, в переписке, в Kaiten">{{ icons.icon('ask', 16) }} Спросить Claude</a>
+        <a class="btn" href="/ask?task={{ c.id }}" title="Спросить PULSE об этой задаче: что по ней было на встречах, в переписке, в Kaiten">{{ icons.icon('ask', 16) }} Спросить PULSE</a>
       </div>
       </div>
       {{ task_log(c) }}

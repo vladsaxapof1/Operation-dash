@@ -1,0 +1,38 @@
+{#- голосовой режим «Спросить» (static/voice-mode.js, opsdash/tts.py): окно поверх разговора (dialog: верхний слой браузера — над меню и уведомлениями). Круг дышит вашим голосом,
+    пока PULSE слушает, и голосом ответа, пока он говорит; нажать на круг — перебить. Разговор пишется в этот чат #}
+<link rel="stylesheet" href="/static/voice-mode.css?v={{ static_v }}">
+<dialog class="vm" data-voice-mode data-chat="{{ chat.id if chat else '' }}" aria-label="Разговор голосом">
+  <button type="button" class="vm-close" data-voice-close aria-label="Закончить разговор" title="Закончить (Esc)">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div class="vm-stage">
+    <button type="button" class="vm-orb" data-voice-orb aria-label="Перебить"><span class="vm-core" data-voice-core></span><span class="vm-ring"></span></button>
+    <div class="vm-state" data-voice-state aria-live="polite">Слушаю</div>
+    <div class="vm-step" data-voice-step></div>
+  </div>
+  <div class="vm-talk">
+    <div class="vm-q" data-voice-q></div>
+    <div class="vm-a" data-voice-a></div>
+  </div>
+  <div class="vm-foot" data-voice-hint>Говорите. Нажмите на круг, чтобы перебить ответ</div>
+</dialog>
+
+{#- голос ещё не установлен: окно знакомства с установкой прямо отсюда, без похода в настройки. «Установить» шлёт
+    /api/ask/voice/install, ход установки (этап и мегабайты) отдаёт /api/ask/voice/status, по готовности кнопка
+    «Начать разговор». Тексты по состояниям пишет voice-mode.js #}
+<dialog class="dlg vms" data-voice-setup data-ai="{{ ai_name }}" aria-labelledby="vms-title">
+  <div class="vms-box">
+    <div class="vms-art" aria-hidden="true"><span class="vms-bars"><i></i><i></i><i></i><i></i><i></i></span></div>
+    <h2 id="vms-title" data-vms-title>Разговор голосом</h2>
+    <p data-vms-text>Спрашивайте {{ ai_name }} вслух и слушайте ответ, как в голосовом режиме ChatGPT. {{ ai_name }} отвечает по вашим встречам, задачам и переписке, а речь распознаётся и звучит прямо на этом компьютере.</p>
+    <div class="vms-prog" data-vms-prog hidden>
+      <div class="vms-track"><i data-vms-fill></i></div>
+      <div class="vms-st" data-vms-st></div>
+    </div>
+    <p class="vms-note" data-vms-note></p>
+    <div class="vms-acts">
+      <button type="button" class="btn" data-vms-later>Не сейчас</button>
+      <button type="button" class="btn primary" data-vms-go>Установить</button>
+    </div>
+    <p class="vms-lic">Голос Silero, лицензия CC BY-NC-SA 4.0: для некоммерческого использования. Другой голос и темп выбираются в <a href="/settings?tab=claude#voice-mode">настройках {{ ai_name }}</a>.</p>
+  </div>
+</dialog>

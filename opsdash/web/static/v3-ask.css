@@ -12,17 +12,20 @@ body.d3 .a3-col { width: 100%; max-width: 760px; margin: 0 auto; box-sizing: bor
 body.d3 .a3-grow { flex: 1 1 auto; min-width: 0; }
 
 /* --- список разговоров --- */
-body.d3 .a3-new { display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 8px; flex: none; }
-body.d3 .a3-find { flex: none; height: 34px; margin-bottom: 12px; }
-body.d3 .a3-find input { font-size: 13px; }
-body.d3 .a3-gl { padding: 14px 10px 6px; font-size: 13px; color: var(--cap); }
-body.d3 .a3-gl:first-of-type { padding-top: 0; }
-body.d3 .a3-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-body.d3 .a3-q { display: block; padding: 8px 10px; border-radius: 8px; color: var(--text-2); font-size: 14px; text-decoration: none; }
-body.d3 .a3-q:hover { background: var(--panel); color: var(--text); text-decoration: none; }
-body.d3 .a3-q.on { background: var(--panel-2); color: var(--text); }
-body.d3 .a3-q b { display: block; font-weight: 400; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-body.d3 .a3-q span { display: block; font-size: 12px; color: var(--cap); }
+/* как в Claude: «Новый разговор» и поиск — строками того же вида, что разговоры; разговор — одна строка названия,
+   подсветка под мышью едва заметная, выбранный — чуть плотнее */
+body.d3 .a3-new, body.d3 .a3-q { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border-radius: 8px;
+  color: var(--text-2); font-size: 14px; text-decoration: none; box-sizing: border-box; }
+body.d3 .a3-new { flex: none; color: var(--text); font-weight: 500; }
+body.d3 .a3-new .ico { color: var(--muted); }
+body.d3 .a3-new:hover, body.d3 .a3-q:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); text-decoration: none; }
+body.d3 .a3-q.on { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
+body.d3 .a3-find { flex: none; height: 34px; margin: 2px 0 10px; border-color: transparent; background: transparent; padding-left: 10px; }
+body.d3 .a3-find:hover, body.d3 .a3-find:focus-within { background: color-mix(in srgb, var(--text) 6%, transparent); }
+body.d3 .a3-find input { font-size: 14px; }
+body.d3 .a3-gl { padding: 16px 10px 4px; font-size: 12px; font-weight: 500; color: var(--cap); }
+body.d3 .a3-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+body.d3 .a3-q b { display: block; min-width: 0; font-weight: 400; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 body.d3 .a3-side-empty { margin: 4px 10px; font-size: 13px; color: var(--muted); }
 
 /* --- шапка разговора и меню «…» --- */
@@ -113,8 +116,11 @@ body.d3 .a3-ib.on { background: var(--bad-soft); color: var(--bad-text); }
 body.d3 .a3-send, body.d3 .a3-send:hover { background: var(--text); color: var(--bg); }
 body.d3 .a3-send:disabled { opacity: .5; cursor: default; }
 body.d3 .a3-mic-st { font-size: 13px; color: var(--muted); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-body.d3 .a3-model { height: 30px; width: auto; max-width: 220px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong);
-  background: var(--panel-2); color: var(--text); font-size: 13px; cursor: pointer; }
+/* выбор модели — подписью со стрелкой, как в Claude: без рамки и подложки, подсветка только под мышью */
+body.d3 .a3-model { height: 32px; width: auto; max-width: 220px; padding: 0 26px 0 10px; border: 0; border-radius: 8px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238b8b94' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E") no-repeat right 8px center;
+  -webkit-appearance: none; appearance: none; field-sizing: content; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+body.d3 .a3-model:hover, body.d3 .a3-model:focus-visible { background-color: var(--panel-2); color: var(--text); }
 body.d3 .a3-under { font-size: 13px; color: var(--cap); text-align: center; }
 
 /* «+»: что приложить */
@@ -128,20 +134,16 @@ body.d3 .a3-file { align-self: flex-start; display: inline-flex; align-items: ce
 body.d3 .a3-file:focus-within { outline: 2px solid var(--g-focus); }
 body.d3 .a3-hint { font-size: 12px; color: var(--cap); }
 
-/* --- новый разговор: знак, вопрос, примеры и поле одним блоком --- */
-body.d3 .a3-main.is-empty { padding-bottom: 32px; justify-content: center; }
-body.d3 .a3-empty { box-sizing: border-box; padding: 56px 24px 32px; border-radius: 16px; background: var(--sunken); border: 1px solid var(--line);
-  display: flex; flex-direction: column; align-items: center; gap: 20px; }
-body.d3 .a3-eic { width: 48px; height: 48px; border-radius: 14px; background: var(--panel-2); color: var(--text-2); display: grid; place-items: center; }
-body.d3 .a3-empty-t { text-align: center; max-width: 520px; }
-body.d3 .a3-empty-h { font-size: 20px; font-weight: 600; }
-body.d3 .a3-empty-t p { margin: 8px 0 0; color: var(--muted); }
-body.d3 .a3-sugs { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 760px; }
-body.d3 .a3-sug { height: 36px; max-width: 100%; padding: 0 14px; border: 1px solid var(--line-card); border-radius: 999px; background: var(--sunken);
-  color: var(--text-2); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-body.d3 .a3-sug:hover { border-color: var(--line-strong); color: var(--text); }
-body.d3 .a3-empty .a3-dock.ask-dock { position: static; padding: 0; background: transparent; }
-body.d3 .a3-empty .a3-under { margin-top: 2px; }
+/* --- новый разговор, как в Claude: знак и вопрос одной строкой, под ними поле. Без подложки и примеров --- */
+body.d3 .a3-main.is-empty { padding-bottom: 12vh; justify-content: center; }
+body.d3 .a3-hero { width: 100%; max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 28px; }
+body.d3 .a3-hero-h { margin: 0; display: flex; align-items: center; gap: 14px; font-size: 30px; line-height: 1.15; font-weight: 600;
+  letter-spacing: -.02em; color: var(--text); text-align: center; }
+body.d3 .a3-hero-mark { width: 38px; height: 38px; border-radius: 11px; font-size: 19px; flex: none; }
+body.d3 .a3-hero .a3-dock.ask-dock { position: static; padding: 0; background: transparent; max-width: none; }
+body.d3 .a3-hero .a3-under { display: none; }
+body.d3 .a3-hero .a3-box { padding: 14px 12px 10px 16px; box-shadow: 0 1px 2px rgba(0, 0, 0, .04); }
+body.d3 .a3-hero textarea { min-height: 48px; }
 
 @media (max-width: 1000px) {
   body.d3 .a3 { flex-direction: column; min-height: 0; }
@@ -154,4 +156,10 @@ body.d3 .a3-empty .a3-under { margin-top: 2px; }
 @media (max-width: 760px) {
   body.d3.page-ask .a3-dock.ask-dock { bottom: calc(64px + env(safe-area-inset-bottom)); }
   body.d3 .a3-empty { padding: 32px 16px 20px; }
+  /* с кнопкой голосового режима строка на телефоне не помещается: выбор модели сжимается, кнопки — нет */
+  body.d3 .a3-model { flex: 0 1 auto; min-width: 0; max-width: 160px; padding-right: 22px; background-position: right 6px center; text-overflow: ellipsis; }
+  body.d3 .a3-bar { gap: 2px; }
+  body.d3 .a3-hero { gap: 22px; }
+  body.d3 .a3-hero-h { font-size: 22px; gap: 10px; }
+  body.d3 .a3-hero-mark { width: 30px; height: 30px; border-radius: 9px; font-size: 15px; }
 }

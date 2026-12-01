@@ -1,0 +1,37 @@
+{#- голосовой режим «Спросить» (opsdash/tts.py): модуль по кнопке — модель Silero (и PyTorch, если его нет) ставится
+    в отдельную папку без перезапуска PULSE и включается после проверки; дальше — голос, темп, высота и модель Claude #}
+{% set vm = settings.voice_mode or {} %}
+<section class="card" id="voice-mode"><div class="card-h"><h2>Голосовой режим</h2></div><div class="card-b">
+  {% if tts.state == 'ready' %}
+  <p>Говорите с {{ ai_name }} голосом: кнопка с волной рядом с микрофоном в «Спросить». Вопрос распознаёт Whisper,
+    ответ читает голос — оба на этом компьютере. Разговор сохраняется в «Спросить» текстом.</p>
+  <form method="post" action="/settings/voice-mode/save" data-tts-form>
+    <div class="form-row">
+      <div><label>Голос</label><select name="voice">{% for key, t in tts_voices.items() %}<option value="{{ key }}" {{ 'selected' if (vm.voice or 'eugene') == key }}>{{ t }}</option>{% endfor %}</select></div>
+      <div><label>Темп</label><select name="rate">{% for key, t in tts_rates.items() %}<option value="{{ key }}" {{ 'selected' if (vm.rate or 'medium') == key }}>{{ t }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="form-row">
+      <div><label>Высота</label><select name="pitch">{% for key, t in tts_pitches.items() %}<option value="{{ key }}" {{ 'selected' if (vm.pitch or 'medium') == key }}>{{ t }}</option>{% endfor %}</select></div>
+      <div><label>Модель для голоса</label><select name="model">{% for m in ['sonnet', 'haiku', 'opus'] %}<option {{ 'selected' if (vm.model or 'sonnet') == m }}>{{ m }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="hint">Модель — для новых голосовых разговоров. Sonnet и Haiku начинают отвечать за 8–10 секунд, почти всё это время уходит на запуск {{ ai_name }} и поиск по вашим данным.</div>
+    <div class="form-actions"><button class="btn primary">Сохранить</button>
+      <button type="button" class="btn" data-tts-try data-text="{{ tts_sample }}">Послушать</button>
+      <span class="small muted" data-tts-try-status></span></div>
+  </form>
+  <div class="hint">Голоса Silero распространяются под лицензией CC BY-NC-SA 4.0: для некоммерческого использования.</div>
+  <form class="inline" method="post" action="/settings/voice-mode" data-confirm="Удалить голосовой режим? Кнопка голоса в «Спросить» пропадёт, место на диске освободится."><input type="hidden" name="action" value="remove"><button class="btn sm ghost">Удалить голосовой режим</button></form>
+  {% elif tts.state == 'installing' %}
+  <p>Устанавливаю голосовой режим: скачиваю около {{ tts.size }} и проверяю озвучку. Это займёт пару минут, PULSE можно не закрывать. Обновите страницу позже.</p>
+  {% else %}
+  {% if tts.state == 'failed' %}
+  <p>Голосовой режим не установился: {{ tts.why }}.</p>
+  {% elif tts.state == 'outdated' %}
+  <p>Голосовой режим устарел после обновления PULSE. Поставьте его заново: скачается около {{ tts.size }}, перезапускать PULSE не нужно.</p>
+  {% else %}
+  <p>Разговаривайте с {{ ai_name }} голосом, как в голосовом режиме ChatGPT: вы спрашиваете, {{ ai_name }} отвечает по вашим данным, а голос на этом компьютере читает ответ вслух. Скачается около {{ tts.size }}, перезапускать PULSE не нужно.</p>
+  {% endif %}
+  <div class="hint">Голос — Silero, лицензия CC BY-NC-SA 4.0: для некоммерческого использования.</div>
+  <form class="inline" method="post" action="/settings/voice-mode" data-confirm="Скачать голосовой режим (около {{ tts.size }})? Установка идёт в фоне пару минут."><input type="hidden" name="action" value="install"><button class="btn primary">{{ 'Попробовать снова' if tts.state == 'failed' else ('Обновить модуль' if tts.state == 'outdated' else 'Установить') }}</button></form>
+  {% endif %}
+</div></section>

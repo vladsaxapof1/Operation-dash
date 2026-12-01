@@ -1,0 +1,114 @@
+/* Голосовой режим «Спросить» (templates/_voice_overlay.html, voice-mode.js). Цвета — токены темы PULSE (v3 и
+   классическая), поэтому файл не привязан к body.d3. Состояние окна — data-state: listen | hear | think | speak */
+
+.vm { position: fixed; inset: 0; z-index: 100000; box-sizing: border-box; padding: 24px 16px 28px;
+  display: grid; grid-template-rows: 1fr auto auto; justify-items: center; gap: 24px;
+  background: color-mix(in srgb, var(--bg) 97%, transparent); backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%); color: var(--text);
+  opacity: 0; transition: opacity 220ms ease-out; }
+.vm:not([open]) { display: none; }
+dialog.vm { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; }
+dialog.vm::backdrop { background: transparent; }
+.vm.in { opacity: 1; }
+.vm.out { opacity: 0; transition-duration: 180ms; }
+
+.vm-close { position: absolute; top: 16px; right: 16px; width: 44px; height: 44px; border-radius: 50%; border: 0;
+  background: var(--panel-2); color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+.vm-close:hover { color: var(--text); }
+.vm-close:active { transform: scale(.94); }
+
+.vm-stage { align-self: end; display: flex; flex-direction: column; align-items: center; gap: 14px;
+  transform: scale(.96); transition: transform 320ms cubic-bezier(.2, .9, .3, 1); }
+.vm.in .vm-stage { transform: none; }
+
+/* круг: ядро тянется за громкостью (--lvl ставит voice-mode.js каждый кадр), кольцо крутится, пока ответ готовится */
+.vm-orb { position: relative; width: 176px; height: 176px; padding: 0; border: 0; border-radius: 50%; background: transparent;
+  cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.vm-orb:focus-visible { outline: 3px solid var(--acc-line-2, var(--accent)); outline-offset: 6px; }
+.vm-core { position: absolute; inset: 22px; border-radius: 50%; background: var(--panel-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong); transform: scale(calc(1 + var(--lvl, 0) * .28));
+  transition: background-color 240ms ease, box-shadow 240ms ease; will-change: transform; }
+.vm-ring { position: absolute; inset: 8px; border-radius: 50%; border: 2px solid transparent; opacity: 0;
+  transition: opacity 200ms ease; }
+.vm-orb:active .vm-core { transform: scale(calc(.96 + var(--lvl, 0) * .28)); }
+
+.vm[data-state="listen"] .vm-core { background: var(--panel-2); }
+.vm[data-state="hear"] .vm-core { background: var(--panel-3, var(--panel-2)); box-shadow: inset 0 0 0 1px var(--acc-line-2, var(--accent)); }
+.vm[data-state="think"] .vm-ring { opacity: 1; border-top-color: var(--accent); border-right-color: var(--accent);
+  animation: vm-spin 1.1s linear infinite; }
+.vm[data-state="think"] .vm-core { background: var(--panel-2); }
+.vm[data-state="speak"] .vm-core { background: var(--accent); box-shadow: none; }
+@keyframes vm-spin { to { transform: rotate(360deg); } }
+
+.vm-state { font-size: 15px; font-weight: 600; color: var(--text); letter-spacing: .01em; }
+.vm-step { min-height: 18px; font-size: 13px; color: var(--cap); text-align: center; max-width: 520px; }
+
+.vm-talk { width: 100%; max-width: 620px; display: flex; flex-direction: column; gap: 10px; text-align: center; }
+.vm-q { font-size: 15px; line-height: 1.45; color: var(--muted); }
+.vm-q:empty, .vm-a:empty { display: none; }
+.vm-a { font-size: 20px; line-height: 1.45; color: var(--text); max-height: 32vh; overflow-y: auto; text-wrap: pretty;
+  overflow-wrap: anywhere; }
+.vm-a .said { color: var(--text); }
+.vm-a .todo { color: var(--cap); }
+.vm-foot { font-size: 13px; color: var(--cap); text-align: center; }
+.vm-foot.bad { color: var(--bad-text, var(--bad)); }
+
+@media (max-width: 640px) {
+  .vm { gap: 18px; padding-top: 72px; }
+  .vm-orb { width: 140px; height: 140px; }
+  .vm-a { font-size: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vm, .vm-stage { transition: opacity 160ms ease; transform: none; }
+  .vm-core { transform: none !important; }
+  .vm[data-state="think"] .vm-ring { animation: none; border-color: var(--accent); opacity: .5; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .vm { background: var(--bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+
+/* --- окно «Разговор голосом», пока голос не установлен (data-voice-setup): рассказ, «Установить», ход, «Начать» ---
+   Свои базовые стили (фон, рамка, тень) — чтобы окно выглядело так же и в классическом дизайне, где нет .dlg v3 */
+dialog.vms { width: min(460px, calc(100vw - 32px)); padding: 0; overflow: hidden; box-sizing: border-box;
+  background: var(--window, var(--panel)); color: var(--text); border: 1px solid var(--dlg-line, var(--line));
+  border-radius: 18px; box-shadow: var(--shadow-dlg, 0 20px 60px rgba(0, 0, 0, .3)); font-size: 15px; line-height: 1.45; }
+dialog.vms::backdrop { background: var(--backdrop, rgba(10, 12, 16, .5)); }
+.vms-box { padding: 28px 28px 22px; display: grid; justify-items: center; gap: 12px; text-align: center; }
+.vms-box h2 { margin: 4px 0 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+.vms-box p { margin: 0; color: var(--text-2, var(--text)); max-width: 380px; }
+.vms-box .vms-note { color: var(--muted); font-size: 14px; }
+.vms-box .vms-note:empty { display: none; }
+.vms-box .vms-note.bad { color: var(--bad-text, var(--bad)); }
+.vms-box .vms-lic { color: var(--cap, var(--muted)); font-size: 12px; margin-top: 4px; }
+.vms-box .vms-lic a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.vms-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; max-width: 340px; margin-top: 6px; }
+.vms-acts .btn { width: 100%; height: 38px; }
+.vms-acts .btn:disabled { opacity: .6; cursor: default; }
+
+/* знак режима: круг, как в самом разговоре, и волна внутри; пока ставится — волна бежит */
+.vms-art { width: 88px; height: 88px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; }
+.vms-bars { display: flex; align-items: center; gap: 5px; height: 34px; }
+.vms-bars i { display: block; width: 5px; border-radius: 3px; background: var(--window, var(--panel)); height: 40%; }
+.vms-bars i:nth-child(2), .vms-bars i:nth-child(4) { height: 70%; }
+.vms-bars i:nth-child(3) { height: 100%; }
+.vms[data-state="installing"] .vms-bars i { animation: vms-wave 1s ease-in-out infinite; }
+.vms[data-state="installing"] .vms-bars i:nth-child(2) { animation-delay: .1s; }
+.vms[data-state="installing"] .vms-bars i:nth-child(3) { animation-delay: .2s; }
+.vms[data-state="installing"] .vms-bars i:nth-child(4) { animation-delay: .3s; }
+.vms[data-state="installing"] .vms-bars i:nth-child(5) { animation-delay: .4s; }
+.vms[data-state="ready"] .vms-art { background: var(--ok, var(--accent)); }
+@keyframes vms-wave { 50% { transform: scaleY(.45); } }
+
+/* ход установки: полоса и подпись; этап без процентов (PyTorch) — полоса бежит */
+.vms-prog { width: 100%; max-width: 340px; display: grid; gap: 6px; }
+.vms-prog[hidden] { display: none; }
+.vms-track { height: 6px; border-radius: 3px; background: var(--line-strong, var(--panel-2)); overflow: hidden; }
+.vms-track i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--accent); transition: width 300ms ease-out; }
+.vms-track.busy i { width: 35%; animation: vms-run 1.2s ease-in-out infinite; }
+.vms-st { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+@keyframes vms-run { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .vms-bars i, .vms-track.busy i { animation: none !important; }
+  .vms-track i { transition: none; }
+}

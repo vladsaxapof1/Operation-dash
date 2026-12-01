@@ -14,7 +14,7 @@
   <p class="sub">{{ m.started_at | local('%d.%m, %H:%M') }}{% if m.duration_sec %} · {{ (m.duration_sec / 60) | round | int }} мин{% endif %}{% if m.participants %} · {{ m.participants | join(', ') }}{% endif %}{% if m.private %} · <span class="chip" title="Не находится в «Вспомнить», не даёт фактов, не видна агентам">личная</span>{% endif %}
     · <span class="st {{ st[1] if st[1] in ('ok', 'bad', 'warn', 'acc') }}" data-meeting-status="{{ m.id }}"><span class="dot {{ st[1] }}"></span>{{ queue_note or st[0] }}{% if m.status in ('transcribing', 'paused') and m.progress %} {{ (m.progress * 100) | round | int }}%{% endif %}</span></p>
   <div class="toolbar">
-    {% if transcript %}<a class="btn lg" href="/ask?meeting={{ m.id }}" title="Задать вопрос по этой встрече — Claude прочитает расшифровку целиком">{{ icons.icon('ask', 16) }}Спросить Claude</a>{% endif %}
+    {% if transcript %}<a class="btn lg" href="/ask?meeting={{ m.id }}" title="Задать вопрос по этой встрече: PULSE прочитает расшифровку целиком">{{ icons.icon('ask', 16) }}Спросить PULSE</a>{% endif %}
     {% if followup %}<a class="btn lg{{ ' on' if tab == 'followup' }}" href="?tab=followup">Текст для отправки</a>{% endif %}
     {% call ui.menu('Ещё о встрече') %}
       <form method="post" action="/meetings/{{ m.id }}/rerun"><input type="hidden" name="step" value="process"><button class="menu-i" {{ 'disabled' if in_queue or not transcript }}>Разобрать заново</button></form>
