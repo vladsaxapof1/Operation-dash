@@ -3,7 +3,8 @@
 // с пометкой «голосом» уходит в тот же «Спросить» (/api/ask/voice/turn) → ответ Claude читаем по ходу
 // (/api/ask/<чат>/live) и озвучиваем по готовым предложениям (/api/ask/speak, Silero) → снова слушаем.
 // Звук играем через Web Audio, а не <audio>: политика безопасности страницы не пускает blob: в media-src.
-// Шар из частиц (voice-orb.js, WebGL) грузится при первом открытии; нет WebGL или он потерян — остаётся простой круг.
+// На месте круга — «Сеть» (voice-net.js, canvas 2D): узлы и импульсы, как память PULSE; грузится при первом открытии,
+// а если не загрузилась, остаётся простой круг.
 // Реплики появляются перебором символов «01·-_/», как в голосовом интервьюере codos.
 (function () {
   "use strict";
@@ -66,60 +67,30 @@
   };
   var stateTx = new Scramble(stateEl), qTx = new Scramble(qEl), aTx = new Scramble(aEl);
 
-  // ---------- шар из частиц ----------
-  // два вида на выбор (переключатель в углу окна, выбор помнит браузер): «Шар» — частицы на WebGL (voice-orb.js),
-  // «Сеть» — узлы и импульсы, как память PULSE (voice-net.js, canvas 2D). Интерфейс у обоих один: theme, reset, frame, destroy
-  var VIEWS = { orb: "/static/voice-orb.js", net: "/static/voice-net.js" };
-  var viewBtns = box.querySelectorAll("[data-voice-view]");
-  var view = "orb";
-  try { if (VIEWS[localStorage.getItem("pulse-voice-view")]) view = localStorage.getItem("pulse-voice-view"); } catch (e) { /* без хранилища */ }
-  var orbJob = null, orbObj = null, glDead = false;
-  var orbDark = function () {  // тёмная ли страница — по яркости фона: на тёмной шар светлый, на светлой тёмный
+  // ---------- сеть: узлы и импульсы, отвечает на голос ----------
+  var netJob = null, netObj = null;
+  var netDark = function () {  // тёмная ли страница — по яркости фона: на тёмной сеть светлая, на светлой тёмная
     var m = (getComputedStyle(document.body).backgroundColor || "").match(/\d+(\.\d+)?/g) || [255, 255, 255];
     return (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) < 128;
   };
-  var orbDrop = function () {
+  var netFallback = function () {  // сеть сломалась — до перезагрузки страницы простой круг
     box.classList.remove("gl");
-    if (orbObj) { try { orbObj.destroy(); } catch (e) { /* уже */ } }
-    orbObj = null;
-    orbJob = null;
+    if (netObj) { try { netObj.destroy(); } catch (e) { /* уже */ } }
+    netObj = null;
+    netJob = Promise.resolve(null);
   };
-  var orbFallback = function () {  // WebGL потерян: до перезагрузки страницы шар не рисуем — простой круг
-    glDead = true;
-    orbDrop();
-  };
-  var orbLoad = function () {
-    if (orbJob) return orbJob;
-    if (view === "orb" && glDead) return Promise.resolve(null);
-    var want = view;
-    orbJob = import(VIEWS[want] + "?v=" + VER).then(function (mod) {
-      if (want !== view) return null;
-      orbObj = mod.createOrb(orb, { reduced: reduced, onLost: orbFallback });
-      return orbObj;
-    }).catch(function () { orbObj = null; return null; });
-    return orbJob;
-  };
-  var orbShow = function (d) {  // загрузить вид и показать, если разговор ещё открыт
-    orbLoad().then(function (o) {
-      if (!o || vm !== d || orbObj !== o) return;
-      o.theme(orbDark());
+  var netShow = function (d) {
+    if (!netJob) netJob = import("/static/voice-net.js?v=" + VER).then(function (mod) {
+      netObj = mod.createNet(orb, { reduced: reduced });
+      return netObj;
+    }).catch(function () { netObj = null; return null; });
+    netJob.then(function (o) {
+      if (!o || vm !== d) return;
+      o.theme(netDark());
       o.reset();
       box.classList.add("gl");
     });
   };
-  var markView = function () {
-    for (var i = 0; i < viewBtns.length; i++) viewBtns[i].setAttribute("aria-pressed", viewBtns[i].dataset.voiceView === view ? "true" : "false");
-  };
-  markView();
-  for (var vi = 0; vi < viewBtns.length; vi++) viewBtns[vi].addEventListener("click", function (e) {
-    var next = e.currentTarget.dataset.voiceView;
-    if (next === view || !VIEWS[next]) return;
-    view = next;
-    try { localStorage.setItem("pulse-voice-view", view); } catch (err) { /* без хранилища */ }
-    markView();
-    orbDrop();
-    if (vm) orbShow(vm);
-  });
 
   var rms = function (an, buf) {
     an.getFloatTimeDomainData(buf);
@@ -133,7 +104,7 @@
     box.dataset.state = s;
     stateTx.set(LABELS[s], 420);
     stepEl.textContent = step || "";
-    if (s === "listen") hint.textContent = "Говорите. Нажмите на круг, чтобы перебить ответ";
+    if (s === "listen") hint.textContent = "Говорите. Нажмите на сеть, чтобы перебить ответ";
     hint.classList.remove("bad");
   };
   var fail = function (text) { hint.textContent = text; hint.classList.add("bad"); };
@@ -161,7 +132,7 @@
     return new Blob([view], { type: "audio/wav" });
   };
 
-  // ---------- шар и круг: громкость каждый кадр ----------
+  // ---------- сеть и круг: громкость каждый кадр ----------
   // input — голос директора (AnalyserNode на микрофоне, за вычетом шума комнаты), output — голос ответа
   // (AnalyserNode на озвучке), thinking — ждём распознавание или ответ Claude
   var tick = function (now) {
@@ -171,9 +142,9 @@
     if (vm.state === "speak") output = Math.min(1, rms(vm.analyser, vm.abuf) * 4);
     var target = Math.max(Math.min(1, input * 1.5), output);
     vm.lvl += (target - vm.lvl) * (target > vm.lvl ? 0.35 : 0.12);  // быстро вверх, мягко вниз
-    if (orbObj) {
-      try { orbObj.frame(now, { input: input, output: output, thinking: vm.state === "think" ? 1 : vm.state === "hear" ? 0.6 : 0 }); }
-      catch (e) { orbFallback(); }
+    if (netObj) {
+      try { netObj.frame(now, { input: input, output: output, thinking: vm.state === "think" ? 1 : vm.state === "hear" ? 0.6 : 0 }); }
+      catch (e) { netFallback(); }
     } else if (!reduced) core.style.setProperty("--lvl", vm.lvl.toFixed(3));
     vm.frame = requestAnimationFrame(tick);
   };
@@ -347,7 +318,7 @@
     requestAnimationFrame(function () { box.classList.add("in"); });
     vm.frame = requestAnimationFrame(tick);
     var d = vm;
-    orbShow(d);
+    netShow(d);
     navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
       if (vm !== d || d.closing) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
       var ctx, source;
@@ -417,7 +388,7 @@
     S.later.textContent = state === "installing" ? "Свернуть" : state === "ready" ? "Закрыть" : "Не сейчас";
     S.title.textContent = state === "ready" ? "Голосовой режим готов" : "Разговор голосом";
     S.text.textContent = state === "ready"
-      ? "Нажмите «Начать разговор» и задайте вопрос вслух: " + S.ai + " ответит голосом. Нажатие на круг перебивает ответ."
+      ? "Нажмите «Начать разговор» и задайте вопрос вслух: " + S.ai + " ответит голосом. Нажатие на сеть перебивает ответ."
       : S.intro;
     if (state === "ready") { S.note.textContent = ""; S.go.textContent = "Начать разговор"; return; }
     if (state === "installing") {

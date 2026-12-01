@@ -1,12 +1,9 @@
-{#- голосовой режим «Спросить» (static/voice-mode.js, opsdash/tts.py): окно поверх разговора (dialog: верхний слой браузера — над меню и уведомлениями). Круг дышит вашим голосом,
-    пока PULSE слушает, и голосом ответа, пока он говорит; нажать на круг — перебить. Разговор пишется в этот чат #}
+{#- голосовой режим «Спросить» (static/voice-mode.js, opsdash/tts.py): окно поверх разговора (dialog: верхний слой браузера — над меню и уведомлениями). Сеть (static/voice-net.js) зажигается вашим голосом,
+    пока PULSE слушает, и голосом ответа, пока он говорит; нажать на неё — перебить. Разговор пишется в этот чат #}
 <link rel="stylesheet" href="/static/voice-mode.css?v={{ static_v }}">
 <dialog class="vm" data-voice-mode data-chat="{{ chat.id if chat else '' }}" aria-label="Разговор голосом">
   <button type="button" class="vm-close" data-voice-close aria-label="Закончить разговор" title="Закончить (Esc)">
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-  <div class="vm-views" role="group" aria-label="Вид">
-    <button type="button" data-voice-view="orb" aria-pressed="true">Шар</button><button type="button" data-voice-view="net" aria-pressed="false">Сеть</button>
-  </div>
   <div class="vm-stage">
     <button type="button" class="vm-orb" data-voice-orb aria-label="Перебить"><span class="vm-core" data-voice-core></span><span class="vm-ring"></span></button>
     <div class="vm-state" data-voice-state aria-live="polite">Слушаю</div>
@@ -16,7 +13,7 @@
     <div class="vm-q" data-voice-q></div>
     <div class="vm-a" data-voice-a></div>
   </div>
-  <div class="vm-foot" data-voice-hint>Говорите. Нажмите на круг, чтобы перебить ответ</div>
+  <div class="vm-foot" data-voice-hint>Говорите. Нажмите на сеть, чтобы перебить ответ</div>
 </dialog>
 
 {#- голос ещё не установлен: окно знакомства с установкой прямо отсюда, без похода в настройки. «Установить» шлёт

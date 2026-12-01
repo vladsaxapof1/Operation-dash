@@ -1,4 +1,5 @@
-// Вид «Сеть» голосового режима (вариант к шару из voice-orb.js, тот же интерфейс): память PULSE как нейроны.
+// «Сеть» голосового режима (voice-mode.js грузит модуль при первом открытии разговора): память PULSE как нейроны.
+// 01.12.2026 выбрана вместо шара из частиц на three.js (по мотивам интервьюера codos; шар — в истории git).
 // Узлы собраны гнёздами, как факты вокруг людей и проектов на карте памяти (memory-map.js), связи — с ближайшими
 // соседями и редкие дальние. Сеть медленно поворачивается, по связям бегут импульсы и зажигают узлы:
 // input (голос директора) — импульсы из случайных узлов по всей сети, чем громче, тем чаще;
@@ -14,7 +15,8 @@ function rng(seed) {
 }
 const gauss = (r) => { let u = 0; for (let i = 0; i < 4; i++) u += r(); return (u - 2) / .58; };
 
-export function createOrb(host, { reduced = false } = {}) {
+/** Сеть в host (элемент с размерами). Кадр рисует вызывающий: net.frame(now, {input, output, thinking}) — все три 0..1 */
+export function createNet(host, { reduced = false } = {}) {
   const weak = (navigator.hardwareConcurrency || 8) <= 4 || Math.min(screen.width, screen.height) < 500;
   const R = rng(11);
   const N = weak ? 170 : 260, NEST = 9;
@@ -30,7 +32,8 @@ export function createOrb(host, { reduced = false } = {}) {
     let p = [c[0] + gauss(R) * spread, c[1] + gauss(R) * spread, c[2] + gauss(R) * spread];
     const len = Math.hypot(p[0], p[1], p[2]);
     if (len > 1) p = p.map((v) => v / len);
-    nodes.push({ p, e: 0, deg: 0, adj: [], sx: 0, sy: 0, sz: 0, k: 1, r: R() });
+    nodes.push({ p, e: 0, deg: 0, adj: [], sx: 0, sy: 0, sz: 0, k: 1, r: R(),
+                 ph: [R() * TAU, R() * TAU, R() * TAU], fq: .12 + R() * .16 });  // своё «плавание» у каждого узла
   }
   // связи: три ближайших соседа плюс редкие дальние (как связи «по смыслу» между разными гнёздами)
   const edges = [], seen = new Set();
@@ -39,7 +42,8 @@ export function createOrb(host, { reduced = false } = {}) {
     if (a === b || seen.has(key)) return;
     seen.add(key);
     const id = edges.length;
-    edges.push({ a, b, len: Math.hypot(...nodes[a].p.map((v, k) => v - nodes[b].p[k])) });
+    edges.push({ a, b, len: Math.hypot(...nodes[a].p.map((v, k) => v - nodes[b].p[k])), ph: R() * TAU, fq: .08 + R() * .14,
+                 cx: 0, cy: 0 });  // ph, fq — покачивание изгиба, cx, cy — его вершина на экране
     nodes[a].adj.push(id); nodes[b].adj.push(id); nodes[a].deg++; nodes[b].deg++;
   };
   nodes.forEach((n, i) => {
@@ -122,14 +126,30 @@ export function createOrb(host, { reduced = false } = {}) {
       // проекция: поворот вокруг вертикали, наклон, перспектива
       const cy = Math.cos(yaw), sy = Math.sin(yaw), tilt = .32, ct = Math.cos(tilt), st = Math.sin(tilt);
       const side = Math.min(W, H), unit = side * .43 * scl, camD = 3.2;
+      // узлы плавают вокруг своих мест, связи между ними изгибаются и покачиваются, как нити; голос и «думаю»
+      // делают это движение чуть шире (inS, thS уже сглажены — без рывков)
+      const drift = reduced ? 0 : .024 * (1 + inS * 1.3 + thS * .9 + outS * .5);
+      const bendK = reduced ? 0 : .1 + inS * .08 + thS * .07 + outS * .05;
       for (const n of nodes) {
         n.e *= Math.exp(-dt / .7);
-        let [x, y, z] = n.p;
+        const w = time * n.fq * TAU;
+        const x = n.p[0] + Math.sin(w + n.ph[0]) * drift, y = n.p[1] + Math.sin(w * 1.13 + n.ph[1]) * drift,
+              z = n.p[2] + Math.sin(w * .87 + n.ph[2]) * drift;
         const x1 = x * cy - z * sy, z1 = x * sy + z * cy;
         const y2 = y * ct - z1 * st, z2 = y * st + z1 * ct;
         const k = camD / (camD - z2);
         n.sx = W / 2 + x1 * unit * k; n.sy = H / 2 + y2 * unit * k; n.sz = z2; n.k = k;
       }
+      for (const ed of edges) {
+        const a = nodes[ed.a], b = nodes[ed.b], dx = b.sx - a.sx, dy = b.sy - a.sy;
+        const bend = Math.sin(time * ed.fq * TAU + ed.ph) * bendK;  // доля длины, на которую прогибается середина
+        ed.cx = (a.sx + b.sx) / 2 - dy * bend; ed.cy = (a.sy + b.sy) / 2 + dx * bend;
+      }
+      // точка на изогнутой связи: t от узла from к узлу to
+      const at = (ed, from, t) => {
+        const a = nodes[from], b = nodes[from === ed.a ? ed.b : ed.a], u = 1 - t;
+        return [u * u * a.sx + 2 * u * t * ed.cx + t * t * b.sx, u * u * a.sy + 2 * u * t * ed.cy + t * t * b.sy];
+      };
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
@@ -144,7 +164,7 @@ export function createOrb(host, { reduced = false } = {}) {
         for (const ed of edges) {
           const a = nodes[ed.a], b = nodes[ed.b], z = (a.sz + b.sz) / 2;
           if (Math.min(2, Math.floor((z + 1) / 2 * 3)) !== layer) continue;
-          ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy);
+          ctx.moveTo(a.sx, a.sy); ctx.quadraticCurveTo(ed.cx, ed.cy, b.sx, b.sy);
         }
         ctx.strokeStyle = col(base * (.45 + layer * .35) * (1 + thS * .5));
         ctx.stroke();
@@ -155,18 +175,20 @@ export function createOrb(host, { reduced = false } = {}) {
         const a = nodes[ed.a], b = nodes[ed.b], e = Math.min(a.e, b.e);
         if (e < .08) continue;
         ctx.strokeStyle = col(e * .55 * depthA((a.sz + b.sz) / 2));
-        ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.quadraticCurveTo(ed.cx, ed.cy, b.sx, b.sy); ctx.stroke();
       }
-      // импульсы: короткий яркий отрезок с точкой на конце
-      ctx.lineCap = "round";
+      // импульсы: короткий яркий след по изгибу связи с точкой на конце
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
       for (const q of pulses) {
-        const a = nodes[q.from], b = nodes[q.to], t1 = q.t, t0 = Math.max(0, q.t - .35);
-        const x0 = a.sx + (b.sx - a.sx) * t0, y0 = a.sy + (b.sy - a.sy) * t0, x1 = a.sx + (b.sx - a.sx) * t1, y1 = a.sy + (b.sy - a.sy) * t1;
+        const a = nodes[q.from], b = nodes[q.to], t1 = Math.min(1, q.t), t0 = Math.max(0, t1 - .35);
         const al = .9 * depthA(a.sz + (b.sz - a.sz) * t1);
         ctx.strokeStyle = col(al); ctx.lineWidth = 1.8;
-        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+        ctx.beginPath();
+        for (let i = 0; i <= 4; i++) { const pt = at(q.ed, q.from, t0 + (t1 - t0) * i / 4); if (i) ctx.lineTo(pt[0], pt[1]); else ctx.moveTo(pt[0], pt[1]); }
+        ctx.stroke();
+        const end = at(q.ed, q.from, t1);
         ctx.fillStyle = col(al);
-        ctx.beginPath(); ctx.arc(x1, y1, 1.8, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(end[0], end[1], 1.8, 0, TAU); ctx.fill();
       }
       // узлы: размер — сколько связей, зажжённые крупнее, с ореолом
       for (const n of nodes) {
