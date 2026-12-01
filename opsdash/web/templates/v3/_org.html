@@ -1,6 +1,6 @@
 {#- «Люди → Структура» (opsdash.org): дерево сверху вниз, команды из одних исполнителей стоят столбиком под
     руководителем. Предложения Claude нарисованы пунктиром: «Принять» на плитке или «Принять все» сверху.
-    «Редактировать» включает перенос плиток (static/org.js): плитка на плитку меняет руководителя, в «Ещё не
+    Плитку переносят всегда, без отдельного режима (static/org.js): плитка на плитку меняет руководителя, в «Ещё не
     в структуре» убирает его, в «Вне структуры» отмечает внешнего человека. На телефоне то же дерево идёт списком
     с отступами (v3-org.css) #}
 {% macro tile(p, n=none) %}
@@ -11,6 +11,7 @@
     <span class="kn-av" aria-hidden="true">{{ (p.name.split(' ') | map('first') | join(''))[:2] | upper }}</span>
     <span class="oc-tx"><b>{{ p.name }}</b><span>{{ p.role or 'роль не указана' }}</span></span>
   </a>
+  <button type="button" class="oc-pick" data-org-pick title="Сменить руководителя" aria-label="Сменить руководителя: {{ p.name }}" aria-haspopup="listbox" aria-expanded="false" data-current="{{ 'outside' if p.org_out else (p.manager_id or '') }}">{{ icons.icon('people', 15) }}</button>
   {% if n and n.size %}<button type="button" class="oc-fold" data-fold aria-expanded="true" title="Свернуть команду" aria-label="Свернуть команду {{ p.name }}: {{ n.size }} {{ plural(n.size, 'человек', 'человека', 'человек') }}"><span>{{ n.size }}</span>{{ icons.icon('chevron', 14) }}</button>{% endif %}
   {% if pr %}
   {%- set mid = pr.payload.manager_id -%}
@@ -49,7 +50,7 @@
 </section>
 {% endif %}
 
-<p class="oc-edit-hint" role="status" hidden>Перетащите плитку на руководителя. Плитка в «Ещё не в структуре» остаётся без руководителя, в «Вне структуры» считается внешним человеком. Выбрать руководителя из списка можно в карточке человека.</p>
+{% if tree.roots or tree.loose %}<p class="oc-hint kn-cap">Перетащите плитку на руководителя или в нижние блоки (на телефоне после долгого нажатия), связь сохранится сразу. Кнопка с людьми у плитки открывает список с поиском.</p>{% endif %}
 
 {% if tree.roots %}
 <div class="oc-scroll" data-org-scroll>
@@ -61,7 +62,7 @@
   <p>Claude пройдёт по ролям, памяти, встречам и переписке и предложит, кто кому подчиняется. Вы примете связи по одной или все разом.</p>
   <form method="post" action="/jobs/run" data-busy="Claude собирает структуру…"><input type="hidden" name="name" value="org">
     <button class="btn primary">{{ icons.icon('ask', 16) }}Собрать структуру с Claude</button></form>
-  <span class="kn-cap">Или нажмите «Редактировать» и разложите плитки сами.</span>
+  <span class="kn-cap">Или разложите сами: перетащите плитку из «Ещё не в структуре» на руководителя.</span>
 </section>
 {% endif %}
 

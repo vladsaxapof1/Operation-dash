@@ -16,8 +16,7 @@ body.d3 .oc-claude-ic { width: 36px; height: 36px; border-radius: 10px; display:
   background: var(--accent-soft); color: var(--accent); }
 body.d3 .oc-claude-tx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 body.d3 .oc-claude-tx b { font-weight: 500; font-size: 15px; }
-body.d3 .oc-edit-hint { margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--panel); color: var(--text-2); font-size: 13px; }
-body.d3 .oc-edit-btn[aria-pressed=true] { background: var(--text); border-color: var(--text); color: var(--bg); }
+body.d3 .oc-hint { margin: -6px 0 0; }
 
 /* ---------- плитка ---------- */
 body.d3 .oc-t { position: relative; width: var(--oc-w); box-sizing: border-box; border-radius: 12px; background: var(--panel);
@@ -68,7 +67,6 @@ body.d3 .oc-scroll { overflow: auto; margin: 0 -4px; padding: 4px 4px 12px; over
 /* карту тянут мышью за пустое место: влево-вправо листается схема, вверх-вниз — страница */
 body.d3 .oc-scroll.panning { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 body.d3 .oc-scroll.panning .oc-t { pointer-events: none; }
-body.d3 .oc-scroll .oc-t { cursor: auto; }
 body.d3 .oc-k { list-style: none; margin: 0; padding: var(--oc-gap) 0 0; position: relative; display: flex; justify-content: center; }
 body.d3 .oc-root { padding-top: 0; gap: 56px; width: max-content; min-width: 100%; }
 body.d3 .oc-n { position: relative; display: flex; flex-direction: column; align-items: center; padding: var(--oc-gap) 8px 0; }
@@ -117,14 +115,38 @@ body.d3 .oc-empty p { margin: 0; max-width: 60ch; color: var(--text-2); }
 body.d3 .oc-empty form { margin: 0; }
 
 /* ---------- перенос плиток ---------- */
-body.d3 .oc-wrap.editing .oc-t { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-/* на сенсорном экране плитку поднимают долгим нажатием, а обычный свайп листает страницу */
-@media (pointer: coarse) { body.d3 .oc-wrap.editing .oc-t { touch-action: pan-x pan-y; } }
+/* плитку берут всегда: мышью сразу, пальцем — долгим нажатием (обычный свайп листает страницу) */
+body.d3 .oc-scroll .oc-t, body.d3 .oc-pool .oc-t { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+body.d3 .oc-main { -webkit-user-drag: none; cursor: inherit; }
+body.d3 .oc-q { cursor: auto; }
+body.d3 .oc-wrap.dragging, body.d3 .oc-wrap.dragging * { cursor: grabbing !important; }
 body.d3 .oc-t.armed { box-shadow: 0 0 0 2px var(--acc-dot); transform: scale(1.02); transition: transform .15s ease, box-shadow .15s ease; }
-body.d3 .oc-wrap.editing .oc-main { pointer-events: none; }
-body.d3 .oc-wrap.editing .oc-t::after { content: ""; position: absolute; left: 4px; top: 50%; width: 3px; height: 18px; margin-top: -9px;
-  border-radius: 2px; background: radial-gradient(circle, var(--faint) 1px, transparent 1.5px) 0 0 / 3px 6px; }
-body.d3 .oc-wrap.editing .oc-t:has(.oc-q)::after { top: 32px; }
+/* кнопка «сменить руководителя»: видна при наведении на плитку, поверх конца строки */
+body.d3 .oc-pick { position: absolute; top: 18px; right: 10px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px;
+  display: grid; place-items: center; background: var(--panel-2); color: var(--muted); cursor: pointer; opacity: 0;
+  transition: opacity .12s ease; }
+body.d3 .oc-t:has(.oc-fold) .oc-pick { right: 54px; }
+body.d3 .oc-t:hover .oc-pick, body.d3 .oc-pick:focus-visible, body.d3 .oc-pick[aria-expanded=true] { opacity: 1; }
+body.d3 .oc-pick:hover, body.d3 .oc-pick[aria-expanded=true] { background: var(--panel-3); color: var(--text); }
+body.d3 .oc-pick:focus-visible { outline: 2px solid var(--acc-dot); outline-offset: 1px; }
+@media (hover: none) {
+  body.d3 .oc-pick { opacity: 1; }
+  body.d3 .oc-t:not(:has(.oc-fold)) .oc-main { padding-right: 46px; }
+  body.d3 .oc-t:has(.oc-fold) .oc-main { padding-right: 92px; }
+}
+body.d3 .oc-ghost .oc-pick { display: none; }
+/* «Отменить» после изменения — внизу посередине */
+body.d3 .oc-undo { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 900; display: flex; align-items: center;
+  gap: 12px; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 8px 8px 8px 16px; border-radius: 12px;
+  background: var(--text); color: var(--bg); font-size: 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, .3); animation: oc-undo-in .25s ease; }
+body.d3 .oc-undo span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+body.d3 .oc-undo .btn { flex: none; background: transparent; border-color: color-mix(in srgb, var(--bg) 35%, transparent); color: var(--bg); }
+body.d3 .oc-undo .btn:hover { background: color-mix(in srgb, var(--bg) 14%, transparent); }
+body.d3 .oc-undo-x { flex: none; width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--bg);
+  font-size: 18px; line-height: 1; cursor: pointer; opacity: .7; }
+body.d3 .oc-undo-x:hover { opacity: 1; }
+@keyframes oc-undo-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (max-width: 760px) { body.d3 .oc-undo { bottom: 84px; } }
 body.d3 .oc-t.lifted { opacity: .35; }
 body.d3 .oc-t.target { border-color: var(--acc-dot); box-shadow: 0 0 0 2px var(--acc-dot); }
 body.d3 .oc-pool.target { border-color: var(--acc-dot); background: var(--acc-deep); }
@@ -160,8 +182,8 @@ body.d3 .oc-n.settle > .oc-t { animation: oc-settle .6s ease; }
   body.d3 .kn-pbar:has(.oc-collect) .kn-grow, body.d3 .oc-long { display: none; }
   body.d3 .kn-pbar:has(.oc-collect) .seg { flex: 1 0 100%; }
   body.d3 .kn-pbar:has(.oc-collect) .seg > a { flex: 1 1 0; text-align: center; }
-  body.d3 .kn-pbar .oc-edit-btn, body.d3 .kn-pbar .oc-collect { flex: 1 1 calc(50% - 8px); min-width: 0; box-sizing: border-box; }
-  body.d3 .kn-pbar .oc-edit-btn, body.d3 .kn-pbar .oc-collect .btn { width: 100%; justify-content: center; }
+  body.d3 .kn-pbar .oc-collect { flex: 1 1 100%; min-width: 0; }
+  body.d3 .kn-pbar .oc-collect .btn { width: 100%; justify-content: center; }
   body.d3 .oc-pool-x { text-align: left; }
   body.d3 .oc-claude { flex-wrap: wrap; }
   body.d3 .oc-claude .btn { flex: 1 1 0; justify-content: center; }

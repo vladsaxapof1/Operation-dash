@@ -111,6 +111,9 @@ def test_people_org_page_move_and_accept_all(client):
     html = r.text
     assert "Claude предлагает 2 связи" in html and "oc-t sug" in html and "Ещё не в структуре" in html
     assert 'action="/proposals/' in html and 'data-org-accept=' in html  # ✓ — форма, работает и без скрипта
+    # выбор руководителя с поиском: список людей на странице, кнопка у каждой плитки, поле в карточке
+    assert 'id="people-data"' in html and "data-org-pick" in html and "data-person-pick" in html
+    assert "data-org-edit" not in html  # переносят без отдельного режима «Редактировать»
     assert r.cookies.get("people_view") == "org"
 
     # круг через перенос — ошибка, без изменений

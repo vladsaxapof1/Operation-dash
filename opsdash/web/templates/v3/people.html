@@ -2,7 +2,7 @@
 {% import "_macros.html" as ui %}
 {% import "_icons.html" as icons %}
 {% block title %}Люди{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/v3-know.css?v={{ static_v }}">{% if view == 'org' %}<link rel="stylesheet" href="/static/v3-org.css?v={{ static_v }}"><script src="/static/org.js?v={{ static_v }}" defer></script>{% endif %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/v3-know.css?v={{ static_v }}"><script src="/static/people.js?v={{ static_v }}" defer></script>{% if view == 'org' %}<link rel="stylesheet" href="/static/v3-org.css?v={{ static_v }}"><script src="/static/org.js?v={{ static_v }}" defer></script>{% endif %}{% endblock %}
 {% block content %}
 {#- Люди, новый дизайн: плитки людей (кто, сколько должен вам и вы ему, последний контакт, загрузка) и окно человека.
     Окно и форма работают через app.js: dialog.dlg, .dlg-view / .dlg-edit, data-dlg-open / -edit / -view / -close #}
@@ -33,12 +33,13 @@
       </select></label>
   </div>
   {% if p %}
-  <label class="kn-fl"><span>Руководитель {{ ui.help('Кому этот человек подчиняется. По этому полю строится «Структура»; там же руководителя можно сменить перетаскиванием плитки.') }}</span>
-    <select name="manager">
-      <option value="">Нет руководителя</option>
-      {% for o in everyone if o.id != p.id and not o.org_out %}<option value="{{ o.id }}" {{ 'selected' if p.manager_id == o.id and not p.org_out }}>{{ o.name }}{% if o.role %} · {{ o.role }}{% endif %}</option>{% endfor %}
-      <option value="outside" {{ 'selected' if p.org_out }}>Вне структуры: внешний человек</option>
-    </select></label>
+  {#- выбор с поиском (static/people.js): кнопка показывает текущего, по нажатию — поиск и список под полем #}
+  {%- set cur = 'outside' if p.org_out else (p.manager_id or '') -%}
+  <div class="kn-fl"><span>Руководитель {{ ui.help('Кому этот человек подчиняется. По этому полю строится «Структура»; там же плитку можно перетащить на руководителя.') }}</span>
+    <div class="pk" data-person-pick data-self="{{ p.id }}">
+      <input type="hidden" name="manager" value="{{ cur }}">
+      <button type="button" class="pk-btn" aria-haspopup="listbox" aria-expanded="false"><span>{% if p.org_out %}Вне структуры{% elif p.manager %}{{ p.manager.name }}{% if p.manager.role %} · {{ p.manager.role }}{% endif %}{% else %}Нет руководителя{% endif %}</span>{{ icons.icon('search', 16) }}</button>
+    </div></div>
   {% endif %}
   <label class="kn-fl"><span>Заметки {{ ui.help('Всё, что поможет Claude: зона ответственности, с кем работает, как лучше обращаться.') }}</span>
     <textarea name="notes" rows="3">{{ (p.notes or '') if p else '' }}</textarea></label>
@@ -62,7 +63,6 @@
   </nav>
   {% if view == 'org' %}
   <span class="kn-grow"></span>
-  {% if everyone | length > 1 %}<button type="button" class="btn oc-edit-btn" data-org-edit aria-pressed="false">{{ icons.icon('edit', 16) }}<span>Редактировать</span></button>{% endif %}
   <form method="post" action="/jobs/run" data-busy="Claude собирает структуру…" class="inline oc-collect"><input type="hidden" name="name" value="org">
     <button class="btn"{% if org_busy %} disabled{% endif %} title="Claude пройдёт по ролям, памяти, встречам и переписке и предложит, кто кому подчиняется. Вы примете связи по одной или все разом">{{ icons.icon('ask', 16) }}{% if org_busy %}Claude собирает структуру…{% else %}<span>Собрать<span class="oc-long"> структуру</span> с Claude</span>{% endif %}</button></form>
   {% else %}
@@ -118,6 +118,7 @@
 </section>
 {% endif %}
 
+<script type="application/json" id="people-data">{{ people_data | tojson }}</script>
 {% for p in everyone %}
 <dialog class="dlg dlg-person kn-person" id="person-{{ p.id }}" aria-label="{{ p.name }}"{% if current and current.id == p.id %} data-open-on-load{% if editing %} data-edit-on-load{% endif %}{% endif %}>
   <div class="dlg-box" tabindex="-1">

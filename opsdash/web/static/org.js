@@ -1,7 +1,8 @@
 /* «Люди → Структура» (templates/v3/_org.html, v3-org.css, opsdash.org).
-   Свернуть команду; «Принять» и «Отклонить» связь Claude по одной и все разом; «Редактировать» — перенос плитки
-   мышью или пальцем (Pointer Events): на плитку — новый руководитель, в «Ещё не в структуре» — без руководителя,
-   в «Вне структуры» — внешний человек. После изменения страница перезагружается на том же месте прокрутки. */
+   Свернуть команду; «Принять» и «Отклонить» связь Claude по одной и все разом; перенос плитки мышью или пальцем
+   (Pointer Events, без отдельного режима): на плитку — новый руководитель, в «Ещё не в структуре» — без
+   руководителя, в «Вне структуры» — внешний человек; кнопка у плитки — список с поиском (static/people.js).
+   После изменения страница перезагружается на том же месте прокрутки и предлагает «Отменить». */
 (function () {
   "use strict";
   var wrap = document.querySelector("[data-org]");
@@ -172,30 +173,96 @@
   // Claude собирает структуру: заглядываем раз в 20 секунд, пока не закончит
   if (wrap.hasAttribute("data-org-busy")) setTimeout(function () { reload(); }, 20000);
 
-  // ---------- редактирование: перенос плиток ----------
-  var editBtn = document.querySelector("[data-org-edit]");
-  var hint = wrap.querySelector(".oc-edit-hint");
-  var EDIT = "org_editing";
-  function setEdit(on) {
-    wrap.classList.toggle("editing", on);
-    if (editBtn) {
-      editBtn.setAttribute("aria-pressed", on ? "true" : "false");
-      var label = editBtn.querySelector("span");
-      if (label) label.textContent = on ? "Готово" : "Редактировать";
-    }
-    if (hint) hint.hidden = !on;
-    store(function () { on ? sessionStorage.setItem(EDIT, "1") : sessionStorage.removeItem(EDIT); });
-  }
-  if (editBtn) editBtn.addEventListener("click", function () { setEdit(!wrap.classList.contains("editing")); });
-  if (store(function () { return sessionStorage.getItem(EDIT); })) setEdit(true);
+  // ---------- перенос и выбор руководителя: сохраняется сразу, после — «Отменить» ----------
+  var UNDO = "org_undo";
 
-  var drag = null;
-  var THRESHOLD = 8;
+  // что было до изменения — из базы, а не из картинки: у плитки, поставленной предложением Claude, руководителя ещё нет
+  function was(tile) {
+    var b = tile.querySelector("[data-org-pick]");
+    return b ? b.dataset.current || "" : "";
+  }
+  function inOutside(tile) { return !!tile.closest('[data-org-drop="outside"]'); }
+
+  /* value: "" — без руководителя, "outside" — вне структуры, иначе номер руководителя */
+  function move(person, value, text, undo) {
+    var data = { person: person };
+    if (value === "outside") data.place = "outside";
+    else if (value === "") data.place = undo && undo.prev === "outside" ? "inside" : "loose";
+    else data.manager = value;
+    return post("/people/org/move", data).then(function (res) {
+      if (!res.ok) return reload("", res.error);
+      if (undo) store(function () { sessionStorage.setItem(UNDO, JSON.stringify(undo)); });
+      reload(undo ? "" : text);
+    }).catch(function () { reload("", "PULSE не ответил — попробуйте ещё раз"); });
+  }
+  function change(tile, value, label) {
+    var person = tile.dataset.person, prev = was(tile);
+    if (value === prev && !(value === "" && inOutside(tile))) return;
+    var text = value === "outside" ? tile.dataset.name + ": вне структуры"
+      : value === "" ? tile.dataset.name + ": без руководителя"
+      : tile.dataset.name + " → руководитель " + label;
+    // из «Вне структуры» в «Ещё не в структуре»: вернуть в структуру без руководителя
+    if (value === "" && inOutside(tile)) prev = "outside";
+    move(person, value, text, { person: person, prev: prev, text: text });
+  }
+
+  // «Отменить» — внизу экрана после перезагрузки, 12 секунд
+  var undo = store(function () { return JSON.parse(sessionStorage.getItem(UNDO) || "null"); });
+  if (undo) {
+    store(function () { sessionStorage.removeItem(UNDO); });
+    var bar = document.createElement("div");
+    bar.className = "oc-undo";
+    bar.setAttribute("role", "status");
+    var span = document.createElement("span");
+    span.textContent = undo.text;
+    var back = document.createElement("button");
+    back.type = "button";
+    back.className = "btn sm";
+    back.textContent = "Отменить";
+    var x = document.createElement("button");
+    x.type = "button";
+    x.className = "oc-undo-x";
+    x.setAttribute("aria-label", "Закрыть");
+    x.textContent = "×";
+    bar.appendChild(span);
+    bar.appendChild(back);
+    bar.appendChild(x);
+    document.body.appendChild(bar);
+    var hide = setTimeout(function () { bar.remove(); }, 12000);
+    x.addEventListener("click", function () { clearTimeout(hide); bar.remove(); });
+    back.addEventListener("click", function () {
+      clearTimeout(hide);
+      back.disabled = true;
+      var prev = undo.prev;
+      var data = { person: undo.person };
+      if (prev === "outside") data.place = "outside";
+      else if (prev === "") data.place = "loose";
+      else data.manager = prev;
+      post("/people/org/move", data).then(function (res) {
+        reload(res.ok ? "Отменено" : "", res.ok ? "" : res.error);
+      }).catch(function () { reload("", "PULSE не ответил — попробуйте ещё раз"); });
+    });
+  }
+
+  // кнопка у плитки — список с поиском (static/people.js)
+  wrap.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-org-pick]");
+    if (!b || !window.PulsePick) return;
+    e.preventDefault();
+    var tile = b.closest(".oc-t");
+    window.PulsePick.open(b, Number(tile.dataset.person), b.dataset.current || "", function (value, label) {
+      change(tile, value, label);
+    });
+  });
+
+  var drag = null, dragged = 0;
+  var THRESHOLD = 6;
   var HOLD = 320;  // мс: на сенсорном экране плитку поднимает долгое нажатие, короткий свайп листает страницу
 
+  wrap.addEventListener("dragstart", function (e) { if (e.target.closest && e.target.closest(".oc-t")) e.preventDefault(); });
   wrap.addEventListener("pointerdown", function (e) {
-    if (!wrap.classList.contains("editing") || e.button > 0) return;
-    if (e.target.closest("button, a.help, .help")) return;
+    if (e.button > 0) return;
+    if (e.target.closest("button, form, .help, .oc-q")) return;
     var tile = e.target.closest(".oc-t");
     if (!tile) return;
     var r = tile.getBoundingClientRect();
@@ -231,10 +298,12 @@
       document.body.appendChild(g);
       drag.ghost = g;
       drag.tile.classList.add("lifted");
+      wrap.classList.add("dragging");
+      if (window.PulsePick) window.PulsePick.close();
       try { wrap.setPointerCapture(e.pointerId); } catch (err) { /* без захвата тоже работает */ }
     }
     e.preventDefault();
-    // плитка идёт за пальцем 1:1, от точки, за которую взяли
+    // плитка идёт за курсором 1:1, от точки, за которую взяли
     drag.ghost.style.transform = "translate(" + (e.clientX - drag.dx) + "px," + (e.clientY - drag.dy) + "px) scale(1.03)";
     var hit = document.elementFromPoint(e.clientX, e.clientY);
     var t = hit && (hit.closest(".oc-t:not(.oc-ghost)") || hit.closest("[data-org-drop]"));
@@ -249,12 +318,12 @@
     }
     // у края окна — прокрутка, чтобы дотянуться до дальней плитки
     var edge = 60, sc = wrap.querySelector("[data-org-scroll]");
-    if (e.clientY < edge) window.scrollBy(0, -12);
-    else if (e.clientY > window.innerHeight - edge) window.scrollBy(0, 12);
+    if (e.clientY < edge) window.scrollBy(0, -14);
+    else if (e.clientY > window.innerHeight - edge) window.scrollBy(0, 14);
     if (sc) {
       var sr = sc.getBoundingClientRect();
-      if (e.clientX < sr.left + edge) sc.scrollLeft -= 12;
-      else if (e.clientX > sr.right - edge) sc.scrollLeft += 12;
+      if (e.clientX < sr.left + edge) sc.scrollLeft -= 14;
+      else if (e.clientX > sr.right - edge) sc.scrollLeft += 14;
     }
   }, { passive: false });
 
@@ -264,17 +333,9 @@
     drag = null;
     clearTimeout(d.timer);
     d.tile.classList.remove("armed");
-    if (!d.ghost) {
-      // простое нажатие в режиме правки — карточка человека сразу формой: там поле «Руководитель»
-      var a = d.tile.querySelector(".oc-main");
-      if (a) {
-        a.click();
-        var dlg = document.getElementById("person-" + d.id);
-        var pen = dlg && dlg.querySelector("[data-dlg-edit]");
-        if (pen) setTimeout(function () { pen.click(); }, 0);
-      }
-      return;
-    }
+    wrap.classList.remove("dragging");
+    if (!d.ghost) return;  // простое нажатие — обычная ссылка: откроется карточка
+    dragged = Date.now();
     var t = d.target;
     if (t) t.classList.remove("target");
     if (!t) {
@@ -285,29 +346,21 @@
       setTimeout(function () { d.ghost.remove(); d.tile.classList.remove("lifted"); }, reduce ? 150 : 320);
       return;
     }
-    var data = { person: d.id };
-    var what;
-    if (t.hasAttribute("data-org-drop")) {
-      var place = t.getAttribute("data-org-drop");
-      var wasOut = !!d.tile.closest('[data-org-drop="outside"]');
-      data.place = place === "outside" ? "outside" : (wasOut ? "inside" : "loose");
-      what = place === "outside" ? d.tile.dataset.name + ": вне структуры" : d.tile.dataset.name + ": без руководителя";
-    } else {
-      data.manager = t.dataset.person;
-      what = d.tile.dataset.name + " → руководитель " + t.dataset.name;
-    }
-    post("/people/org/move", data).then(function (res) {
-      reload(res.ok ? what : "", res.ok ? "" : res.error);
-    }).catch(function () { reload("", "PULSE не ответил — попробуйте ещё раз"); });
+    if (t.hasAttribute("data-org-drop")) change(d.tile, t.getAttribute("data-org-drop") === "outside" ? "outside" : "", "");
+    else change(d.tile, t.dataset.person, t.dataset.name);
   }
   window.addEventListener("pointerup", drop);
   window.addEventListener("pointercancel", function (e) {
     if (!drag || e.pointerId !== drag.pointer) return;
     clearTimeout(drag.timer);
-    drag.tile.classList.remove("armed");
+    drag.tile.classList.remove("armed", "lifted");
+    wrap.classList.remove("dragging");
     if (drag.ghost) drag.ghost.remove();
     if (drag.target) drag.target.classList.remove("target");
-    drag.tile.classList.remove("lifted");
     drag = null;
   });
+  // щелчок сразу после переноса карточку не открывает
+  wrap.addEventListener("click", function (e) {
+    if (Date.now() - dragged < 400 && e.target.closest(".oc-t")) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
 })();

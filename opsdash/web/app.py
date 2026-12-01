@@ -2618,6 +2618,8 @@ def people(request: Request, edit: int = 0, person: int = 0, q: str = "", sort: 
     page = render(request, "people.html", nav="people", items=shown, everyone=items, kusers=kusers, current=current,
                   editing=bool(edit and current), voices=voice.voice_counts(), load=load, q=q.strip(), sort=sort,
                   sorts=PEOPLE_SORTS, fresh=fresh, view=view, tree=tree, org_busy=jobs.pending("org"),
+                  people_data=[{"id": p["id"], "name": p["name"], "role": p.get("role") or "",
+                                "manager": p.get("manager_id"), "out": bool(p.get("org_out"))} for p in items],
                   org_ever=store.get_state(org.SEEN_KEY) is not None)
     if request.query_params.get("view") in ("list", "org"):
         page.set_cookie("people_view", view, max_age=365 * 86400, samesite="lax")
