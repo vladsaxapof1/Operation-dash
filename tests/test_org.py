@@ -114,6 +114,7 @@ def test_people_org_page_move_and_accept_all(client):
     # выбор руководителя с поиском: список людей на странице, кнопка у каждой плитки, поле в карточке
     assert 'id="people-data"' in html and "data-org-pick" in html and "data-person-pick" in html
     assert "data-org-edit" not in html  # переносят без отдельного режима «Редактировать»
+    assert "data-org-fold-all" in html  # «Свернуть всё» — до первого лица и его прямых подчинённых
     assert r.cookies.get("people_view") == "org"
 
     # круг через перенос — ошибка, без изменений

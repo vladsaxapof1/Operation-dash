@@ -63,6 +63,7 @@
   </nav>
   {% if view == 'org' %}
   <span class="kn-grow"></span>
+  {% if tree.roots %}<button type="button" class="btn oc-fold-all" data-org-fold-all aria-pressed="false" title="Оставить на схеме только первое лицо и его прямых подчинённых, команды ниже свернуть">{{ icons.icon('stack', 16) }}<span>Свернуть всё</span></button>{% endif %}
   <form method="post" action="/jobs/run" data-busy="Claude собирает структуру…" class="inline oc-collect"><input type="hidden" name="name" value="org">
     <button class="btn"{% if org_busy %} disabled{% endif %} title="Claude пройдёт по ролям, памяти, встречам и переписке и предложит, кто кому подчиняется. Вы примете связи по одной или все разом">{{ icons.icon('ask', 16) }}{% if org_busy %}Claude собирает структуру…{% else %}<span>Собрать<span class="oc-long"> структуру</span> с Claude</span>{% endif %}</button></form>
   {% else %}

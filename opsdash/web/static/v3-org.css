@@ -17,6 +17,8 @@ body.d3 .oc-claude-ic { width: 36px; height: 36px; border-radius: 10px; display:
 body.d3 .oc-claude-tx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 body.d3 .oc-claude-tx b { font-weight: 500; font-size: 15px; }
 body.d3 .oc-hint { margin: -6px 0 0; }
+body.d3 .oc-fold-all[aria-pressed=true] { border-color: var(--acc-line-2); color: var(--accent); }
+body.d3 .oc-fold-all[hidden] { display: none; }
 
 /* ---------- плитка ---------- */
 body.d3 .oc-t { position: relative; width: var(--oc-w); box-sizing: border-box; border-radius: 12px; background: var(--panel);
@@ -182,8 +184,8 @@ body.d3 .oc-n.settle > .oc-t { animation: oc-settle .6s ease; }
   body.d3 .kn-pbar:has(.oc-collect) .kn-grow, body.d3 .oc-long { display: none; }
   body.d3 .kn-pbar:has(.oc-collect) .seg { flex: 1 0 100%; }
   body.d3 .kn-pbar:has(.oc-collect) .seg > a { flex: 1 1 0; text-align: center; }
-  body.d3 .kn-pbar .oc-collect { flex: 1 1 100%; min-width: 0; }
-  body.d3 .kn-pbar .oc-collect .btn { width: 100%; justify-content: center; }
+  body.d3 .kn-pbar .oc-fold-all, body.d3 .kn-pbar .oc-collect { flex: 1 1 calc(50% - 8px); min-width: 0; box-sizing: border-box; }
+  body.d3 .kn-pbar .oc-fold-all, body.d3 .kn-pbar .oc-collect .btn { width: 100%; justify-content: center; }
   body.d3 .oc-pool-x { text-align: left; }
   body.d3 .oc-claude { flex-wrap: wrap; }
   body.d3 .oc-claude .btn { flex: 1 1 0; justify-content: center; }

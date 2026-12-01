@@ -59,18 +59,54 @@
       b.title = on ? "Развернуть команду" : "Свернуть команду";
     }
   }
+  function saveFolds() {
+    folded = Array.prototype.map.call(wrap.querySelectorAll(".oc-n.folded"), function (li) { return li.dataset.node; });
+    store(function () { localStorage.setItem(FOLD, JSON.stringify(folded)); });
+    syncAll();
+  }
   wrap.addEventListener("click", function (e) {
     var b = e.target.closest("[data-fold]");
     if (!b) return;
     e.preventDefault();
     var li = b.closest(".oc-n");
-    var on = !li.classList.contains("folded");
-    setFold(li, on);
-    var id = li.dataset.node;
-    folded = folded.filter(function (x) { return x !== id; });
-    if (on) folded.push(id);
-    store(function () { localStorage.setItem(FOLD, JSON.stringify(folded)); });
+    setFold(li, !li.classList.contains("folded"));
+    saveFolds();
   });
+
+  // «Свернуть всё»: на схеме остаются первое лицо и его прямые подчинённые (СЕО и СЕО-1), их команды свёрнуты
+  var allBtn = document.querySelector("[data-org-fold-all]");
+  function second() {  // СЕО-1, у кого есть своя команда
+    return Array.prototype.filter.call(wrap.querySelectorAll(".oc-root > .oc-n > .oc-k > .oc-n"),
+                                       function (li) { return li.querySelector(":scope > .oc-k"); });
+  }
+  function collapsed() {
+    var top = second();
+    return top.length > 0 && top.every(function (li) { return li.classList.contains("folded"); }) &&
+      !wrap.querySelector(".oc-root > .oc-n.folded");
+  }
+  function syncAll() {
+    if (!allBtn) return;
+    if (!second().length) { allBtn.hidden = true; return; }
+    var on = collapsed();
+    allBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    allBtn.querySelector("span").textContent = on ? "Развернуть всё" : "Свернуть всё";
+    allBtn.title = on ? "Показать всю структуру" : "Оставить на схеме только первое лицо и его прямых подчинённых, команды ниже свернуть";
+  }
+  function centerTop() {
+    var sc = wrap.querySelector("[data-org-scroll]");
+    var t = sc && sc.querySelector(".oc-root > .oc-n > .oc-t");
+    if (!t) return;
+    var tr = t.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+    sc.scrollLeft += tr.left - sr.left + tr.width / 2 - sc.clientWidth / 2;
+  }
+  if (allBtn) allBtn.addEventListener("click", function () {
+    var fold = !collapsed();
+    Array.prototype.forEach.call(wrap.querySelectorAll(".oc-n.folded"), function (li) { setFold(li, false); });
+    if (fold) second().forEach(function (li) { setFold(li, true); });
+    saveFolds();
+    centerTop();
+  });
+  syncAll();
 
   // ---------- предложения Claude ----------
   var banner = wrap.querySelector("[data-org-banner]");
