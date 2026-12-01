@@ -103,6 +103,12 @@
       <a class="menu-i" href="/commitments?due=none">Все задачи без срока</a>
     {% endcall %}
   </div>
+  {% elif it.org %}
+    <div class="frow-t">Подтвердить · структура</div>
+    <h3 class="frow-title">Claude предлагает {{ it.org | length }} {{ plural(it.org | length, 'связь', 'связи', 'связей') }} «кто кому подчиняется»</h3>
+    <p class="frow-x">{% for p in it.org[:3] %}{{ p.title }}{{ ' · ' if not loop.last }}{% endfor %}</p>
+  </div>
+  <div class="frow-act"><a class="btn primary" href="/people?view=org">Посмотреть</a></div>
   {% else %}{% set p = it.p %}
     {#- предложения — только по одному (13.11.2026): «Подтвердить все» на Сводке убрано; откуда пачка — подписью в строке типа #}
     {% set d = describe(p).split('\n')[1:] %}

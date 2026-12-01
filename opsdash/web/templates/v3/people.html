@@ -2,7 +2,7 @@
 {% import "_macros.html" as ui %}
 {% import "_icons.html" as icons %}
 {% block title %}Люди{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/v3-know.css?v={{ static_v }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/v3-know.css?v={{ static_v }}">{% if view == 'org' %}<link rel="stylesheet" href="/static/v3-org.css?v={{ static_v }}"><script src="/static/org.js?v={{ static_v }}" defer></script>{% endif %}{% endblock %}
 {% block content %}
 {#- Люди, новый дизайн: плитки людей (кто, сколько должен вам и вы ему, последний контакт, загрузка) и окно человека.
     Окно и форма работают через app.js: dialog.dlg, .dlg-view / .dlg-edit, data-dlg-open / -edit / -view / -close #}
@@ -32,6 +32,14 @@
         {% for u in kusers %}<option value="{{ u.id }}" {{ 'selected' if p and p.kaiten_user_id == u.id }}>{{ u.full_name }} (@{{ u.username }})</option>{% endfor %}
       </select></label>
   </div>
+  {% if p %}
+  <label class="kn-fl"><span>Руководитель {{ ui.help('Кому этот человек подчиняется. По этому полю строится «Структура»; там же руководителя можно сменить перетаскиванием плитки.') }}</span>
+    <select name="manager">
+      <option value="">Нет руководителя</option>
+      {% for o in everyone if o.id != p.id and not o.org_out %}<option value="{{ o.id }}" {{ 'selected' if p.manager_id == o.id and not p.org_out }}>{{ o.name }}{% if o.role %} · {{ o.role }}{% endif %}</option>{% endfor %}
+      <option value="outside" {{ 'selected' if p.org_out }}>Вне структуры: внешний человек</option>
+    </select></label>
+  {% endif %}
   <label class="kn-fl"><span>Заметки {{ ui.help('Всё, что поможет Claude: зона ответственности, с кем работает, как лучше обращаться.') }}</span>
     <textarea name="notes" rows="3">{{ (p.notes or '') if p else '' }}</textarea></label>
   {% if p %}
@@ -44,15 +52,32 @@
 
 <div class="d3-head">
   <div class="t"><h1>Люди</h1>
-    <p class="sub">{{ everyone | length }} {{ plural(everyone | length, 'человек', 'человека', 'человек') }} · Claude связывает одного человека в Telegram, почте и Kaiten и пополняет справочник сам, вы поправляете</p></div>
-  <button type="button" class="btn primary" data-dlg-open="person-new">{{ icons.icon('plus', 16) }}Человек</button>
+    <p class="sub">{{ everyone | length }} {{ plural(everyone | length, 'человек', 'человека', 'человек') }} · {% if view == 'org' %}кто кому подчиняется: Claude предлагает связи, вы принимаете или переносите плитки{% else %}Claude связывает одного человека в Telegram, почте и Kaiten и пополняет справочник сам, вы поправляете{% endif %}</p></div>
+  <button type="button" class="btn{{ ' primary' if view != 'org' }}" data-dlg-open="person-new">{{ icons.icon('plus', 16) }}Человек</button>
 </div>
 
-<form method="get" class="d3-bar kn-pbar">
-  <label class="d3-search">{{ icons.icon('search', 16) }}<input type="search" name="q" value="{{ q }}" placeholder="Имя, @ник, роль" aria-label="Поиск по людям"></label>
-  <select name="sort" data-autosubmit aria-label="Порядок">{% for key, t in sorts.items() %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ t }}</option>{% endfor %}</select>
-  {% if q %}<a class="kn-back" href="/people">{{ icons.icon('close', 14) }}Снять поиск</a>{% endif %}
-</form>
+<div class="d3-bar kn-pbar">
+  <nav class="seg" aria-label="Вид">
+    <a href="/people?view=list" class="{{ 'active' if view == 'list' }}"{% if view == 'list' %} aria-current="page"{% endif %}>Список</a><a href="/people?view=org" class="{{ 'active' if view == 'org' }}"{% if view == 'org' %} aria-current="page"{% endif %}>Структура</a>
+  </nav>
+  {% if view == 'org' %}
+  <span class="kn-grow"></span>
+  {% if everyone | length > 1 %}<button type="button" class="btn oc-edit-btn" data-org-edit aria-pressed="false">{{ icons.icon('edit', 16) }}<span>Редактировать</span></button>{% endif %}
+  <form method="post" action="/jobs/run" data-busy="Claude собирает структуру…" class="inline oc-collect"><input type="hidden" name="name" value="org">
+    <button class="btn"{% if org_busy %} disabled{% endif %} title="Claude пройдёт по ролям, памяти, встречам и переписке и предложит, кто кому подчиняется. Вы примете связи по одной или все разом">{{ icons.icon('ask', 16) }}{% if org_busy %}Claude собирает структуру…{% else %}<span>Собрать<span class="oc-long"> структуру</span> с Claude</span>{% endif %}</button></form>
+  {% else %}
+  <form method="get" class="kn-ptools">
+    <input type="hidden" name="view" value="list">
+    <label class="d3-search">{{ icons.icon('search', 16) }}<input type="search" name="q" value="{{ q }}" placeholder="Имя, @ник, роль" aria-label="Поиск по людям"></label>
+    <select name="sort" data-autosubmit aria-label="Порядок">{% for key, t in sorts.items() %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ t }}</option>{% endfor %}</select>
+    {% if q %}<a class="kn-back" href="/people">{{ icons.icon('close', 14) }}Снять поиск</a>{% endif %}
+  </form>
+  {% endif %}
+</div>
+
+{% if view == 'org' %}
+{% include "v3/_org.html" %}
+{% else %}
 
 {% set max_load = (everyone | map(attribute='load') | max) if everyone else 0 %}
 {% if items %}
@@ -79,7 +104,9 @@
 <section class="d3-sec"><p class="kn-empty">{{ 'Никого не нашлось.' if q else 'Справочник пуст. Он заполнится после первых разборов встреч и чатов.' }}</p></section>
 {% endif %}
 
-{% if fresh %}
+{% endif %}{# view #}
+
+{% if fresh and view != 'org' %}
 <section class="kn-fresh" aria-label="Новые люди в переписке">
   <div class="kn-fresh-h">{{ icons.icon('people', 18) }}<h2>Claude заметил новых людей в переписке</h2><span class="d3-n">{{ fresh | length }}</span></div>
   {% for f in fresh %}
@@ -100,6 +127,7 @@
         <div class="kn-pm-who">
           <div class="kn-pm-name"><h2 class="dlg-title">{{ p.name }}</h2><button type="button" class="kn-ib" data-dlg-edit title="Изменить" aria-label="Изменить данные человека">{{ icons.icon('edit', 16) }}</button></div>
           <span class="kn-cap">{{ p.role or 'роль не указана' }}{% if p.aliases %} · также: {{ p.aliases | join(', ') }}{% endif %}</span>
+          {% if p.manager or p.team or p.org_out %}<span class="kn-cap">{% if p.org_out %}Вне структуры{% elif p.manager %}Руководитель: <a href="?person={{ p.manager.id }}" data-dlg-open="person-{{ p.manager.id }}">{{ p.manager.name }}</a>{% endif %}{% if p.team %}{{ ' · ' if p.manager }}в команде {{ p.team }} {{ plural(p.team, 'человек', 'человека', 'человек') }}{% endif %}</span>{% endif %}
           <div class="kn-cts">
             {% if p.telegram %}<a class="kn-ct" href="https://t.me/{{ p.telegram.lstrip('@') }}" target="_blank" rel="noopener">{{ icons.icon('chats', 14) }}Telegram {{ p.telegram }}</a>{% else %}<span class="kn-ct no">Telegram не привязан</span>{% endif %}
             {% if p.kaiten_user_id %}<span class="kn-ct">Kaiten #{{ p.kaiten_user_id }}</span>{% endif %}

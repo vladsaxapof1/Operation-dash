@@ -1122,6 +1122,51 @@ def cmd_people(a) -> None:
         out(f"Сохранено: [{pid}] {a.name}")
 
 
+def _person_id(value: str) -> int:
+    """Человек из «Людей» по номеру или имени: «14», «Родион Бескровный», «@nick»."""
+    value = (value or "").strip()
+    if value.isdigit():
+        return int(value)
+    p = records.find_person(value)
+    if not p:
+        fail(f"не нашёл «{value}» в «Людях» — укажите номер (./ops people list)")
+    return p["id"]
+
+
+def cmd_org(a) -> None:
+    """Структура: кто кому подчиняется (opsdash.org)."""
+    from opsdash import org
+
+    if a.action == "show":
+        if a.json:
+            t = org.tree()
+            strip = lambda n: {"id": n["p"]["id"], "name": n["p"]["name"], "role": n["p"].get("role"),  # noqa: E731
+                               "suggested": n["suggested"], "reports": [strip(k) for k in n["kids"]]}
+            return as_json({"roots": [strip(r) for r in t["roots"]],
+                            "loose": [{"id": p["id"], "name": p["name"], "role": p.get("role")} for p in t["loose"]],
+                            "outside": [{"id": p["id"], "name": p["name"]} for p in t["outside"]]})
+        return out(org.text())
+    if a.action == "set":
+        pid = _person_id(a.person)
+        try:
+            if a.outside:
+                org.set_outside(pid, True)
+                return out("Отмечено: вне структуры")
+            if a.inside:
+                org.set_outside(pid, False)
+                return out("Снова в структуре (пока без руководителя)")
+            if a.none:
+                org.set_manager(pid, None)
+                return out("Руководитель убран")
+            if not a.manager:
+                fail("укажите --manager <номер или имя>, --none, --outside или --inside")
+            mid = _person_id(a.manager)
+            org.set_manager(pid, mid)
+        except org.OrgError as e:
+            fail(str(e))
+        out(f"Сохранено: [{pid}] → руководитель [{mid}]")
+
+
 def cmd_team(a) -> None:
     """Напарник: «Я» и напарник, обмен, общие проекты и задачи, держание и пауза, общие встречи и правила, узел."""
     from opsdash import pair
@@ -2135,6 +2180,10 @@ def cmd_propose(a) -> None:
         elif a.kind == "project":
             p = proposals.propose_project(title=a.title, goal=a.goal, owner=a.owner, due=a.due,
                                           tasks=_ids(a.tasks), batch=a.batch, reason=a.reason, source_ref=source_ref)
+        elif a.kind == "org":
+            p = proposals.propose_org(person_id=_person_id(a.person), manager_id=_person_id(a.manager) if a.manager else None,
+                                      outside=a.outside, quote=a.quote, batch=a.batch, reason=a.reason,
+                                      source_ref=source_ref)
         elif a.kind == "answered":
             p = proposals.propose_answered(attention_id=a.attention, quote=a.quote, batch=a.batch, reason=a.reason,
                                            source_ref=source_ref)
@@ -2642,6 +2691,18 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--notes")
     s.set_defaults(fn=cmd_people)
 
+    s = sub.add_parser("org", help="структура: кто кому подчиняется")
+    ms = s.add_subparsers(dest="action", required=True)
+    x = ms.add_parser("show", help="дерево: руководители и подчинённые, кто ещё не в структуре, кто вне её")
+    x.add_argument("--json", action="store_true")
+    x = ms.add_parser("set", help="поставить руководителя — только по просьбе директора; Claude сам — ./ops propose org")
+    x.add_argument("person", help="номер или имя")
+    x.add_argument("--manager", help="руководитель: номер или имя")
+    x.add_argument("--none", action="store_true", help="убрать руководителя")
+    x.add_argument("--outside", action="store_true", help="вне структуры: внешний консультант, партнёр, подрядчик")
+    x.add_argument("--inside", action="store_true", help="вернуть в структуру")
+    s.set_defaults(fn=cmd_org)
+
     s = sub.add_parser("team", help="напарник: «Я», напарник, обмен, общие задачи и встречи, пауза, узел")
     ms = s.add_subparsers(dest="action", required=True)
     x = ms.add_parser("status", help="кто отмечен, роли задач, состояние обмена")
@@ -3005,6 +3066,11 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--owner", help="кто ведёт (пусто — директор)")
     x.add_argument("--due", help="срок проекта, YYYY-MM-DD")
     x.add_argument("--tasks", required=True, help="id задач через запятую: 57,69,80")
+    x = ps.add_parser("org", parents=[common], help="структура: кто руководитель человека (или он вне структуры) — после «Да»")
+    x.add_argument("--person", required=True, help="номер или имя человека (./ops people list)")
+    x.add_argument("--manager", help="руководитель: номер или имя")
+    x.add_argument("--outside", action="store_true", help="внешний человек: в дерево не ставить")
+    x.add_argument("--quote", help="дословно, откуда видно, кто руководитель")
     x = ps.add_parser("answered", parents=[common],
                       help="убрать «нужен ответ»: по сообщению директора видно, что ответ уже дан")
     x.add_argument("--attention", type=int, required=True, help="id пункта (./ops attention list)")

@@ -31,6 +31,7 @@ KINDS = {
     "task.merge": "Объединить задачу-дубль",
     "task.log": "Дописать в ход задачи",
     "project.create": "Собрать задачи в проект",
+    "people.org": "Кто кому подчиняется",
     "attention.done": "Закрыть «нужен ответ» — ответ уже дан",
     "telegram.remind": "Напомнить коллеге в Telegram",
     "skill.rule": "Правило для навыка — урок из ваших «Нет»",
@@ -57,6 +58,7 @@ ACTIONS = {
     "task.merge": "Объединить",
     "task.log": "Записать в ход",
     "project.create": "Создать проект",
+    "people.org": "Принять",
     "attention.done": "Отметить отвеченным",
     "telegram.remind": "Напомнить",
     "skill.rule": "Включить правило",
@@ -512,6 +514,51 @@ def _tasks_word(n: int) -> str:
         "задачи" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "задач")
 
 
+def propose_org(*, person_id: int, manager_id: int | None = None, outside: bool = False, quote: str | None = None,
+                batch: str | None = None, reason: str | None = None, source_ref: str | None = None) -> dict:
+    """Структура (opsdash.org): руководитель человека — или «вне структуры» (внешний) — после «Да» директора.
+    reason — откуда видно, кто руководитель («ставит задачи и принимает отчёт на планёрке»), quote — дословно."""
+    from opsdash import org
+
+    people = org._people()
+    p = people.get(int(person_id))
+    if not p:
+        raise ProposalError(f"Нет человека [{person_id}] в «Людях» (./ops people list)")
+    if not outside and not manager_id:
+        raise ProposalError("Укажите руководителя (--manager <id>) или --outside для внешнего человека")
+    if not (reason or "").strip():
+        raise ProposalError("Напишите в --reason, откуда видно, кто руководитель")
+    if outside:
+        if p["org_out"]:
+            raise ProposalError(f"{p['name']} уже вне структуры")
+        title, payload = f"{p['name']}: вне структуры", {"person_id": p["id"], "outside": True}
+    else:
+        m = people.get(int(manager_id))
+        if not m:
+            raise ProposalError(f"Нет человека [{manager_id}] в «Людях» (./ops people list)")
+        if p["manager_id"] == m["id"]:
+            raise ProposalError(f"{p['name']} уже в подчинении у {m['name']}")
+        if m["org_out"]:
+            raise ProposalError(f"{m['name']} вне структуры: руководителем быть не может")
+        if org.would_cycle(p["id"], m["id"], people):
+            raise ProposalError(f"{m['name']} сейчас в подчинении у {p['name']}: получится круг")
+        title, payload = f"{p['name']} → руководитель {m['name']}", {"person_id": p["id"], "manager_id": m["id"]}
+    if quote:
+        payload["quote"] = quote.strip()
+    for old in org.pending():
+        if old["payload"].get("person_id") == p["id"] and old["title"] != title:
+            raise ProposalError(f"По {p['name']} уже ждёт «Да» предложение [{old['id']}] {old['title']}")
+    said_no = store.row(
+        "SELECT 1 FROM proposals WHERE kind='people.org' AND status='rejected' AND result IS NULL "
+        "AND json_extract(payload, '$.person_id')=? AND COALESCE(json_extract(payload, '$.manager_id'), 0)=? "
+        "AND COALESCE(json_extract(payload, '$.outside'), 0)=?",
+        (p["id"], payload.get("manager_id") or 0, 1 if outside else 0))
+    if said_no:
+        raise ProposalError("На такую связь уже есть «Нет» директора — не предлагай её снова")
+    return _create("people.org", title, payload, autonomy_key="people_org", reason=reason.strip(),
+                   source_ref=source_ref, batch=batch or f"org:{store.utcnow()[:10]}")
+
+
 def propose_answered(*, attention_id: int, quote: str | None = None, batch: str | None = None,
                      reason: str | None = None, source_ref: str | None = None) -> dict:
     """«Нужен ответ»: судя по её сообщению, директор уже ответила — закрыть пункт после её «да».
@@ -790,6 +837,15 @@ def execute(p: dict) -> dict:
         pid = projects.add(title=pl["title"], goal=pl.get("goal"), owner=pl.get("owner"), due=pl.get("due"), by="claude")
         found = projects.assign(pid, pl.get("tasks") or [], by="director")  # директор сказала «Да»
         return {"project_id": pid, "tasks": found}
+    if kind == "people.org":
+        from opsdash import org
+
+        try:
+            if pl.get("outside"):
+                return org.set_outside(pl["person_id"], True, by="proposal")
+            return org.set_manager(pl["person_id"], pl["manager_id"], by="proposal")
+        except org.OrgError as e:
+            raise ProposalError(str(e)) from e
     if kind == "task.wait":
         if not store.row("SELECT 1 FROM commitments WHERE id=?", (pl["commitment_id"],)):
             raise ProposalError("Задачи уже нет")
@@ -885,6 +941,8 @@ def links(p: dict) -> list[tuple[str, str]]:
     cid = pl.get("commitment_id")
     if cid:
         out.append(("Задача", f"/commitments?task={cid}"))
+    if p["kind"] == "people.org":
+        out.append(("Структура", "/people?view=org"))
     if p["kind"] == "project.create" and isinstance(p.get("result"), dict) and p["result"].get("project_id"):
         out.append(("Проект", f"/projects/{p['result']['project_id']}"))
     other = pl.get("into") or pl.get("waits_for")
@@ -975,6 +1033,15 @@ def describe(p: dict) -> str:
             lines.append(f"• и ещё {len(rows) - 12}")
         lines.append(f"«{action(p)}» — проект появится в «Задачи → Проекты» с прогрессом и цепочкой задач.")
         return "\n".join(lines)
+    if p["kind"] == "people.org":
+        if p.get("reason"):
+            lines.append(f"Почему так думаю: {p['reason']}")
+        if pl.get("quote"):
+            lines.append(f"«{pl['quote'][:400]}»")
+        if p.get("source_ref"):
+            lines.append(f"Источник: {_source_text(p['source_ref'])}")
+        lines.append(f"«{action(p)}» — связь появится в «Люди → Структура»; поменять её можно там же перетаскиванием.")
+        return "\n".join(lines)
     if p["kind"] == "task.wait":
         if p.get("reason"):
             lines.append(f"Почему так думаю: {p['reason']}")
@@ -1045,6 +1112,8 @@ def result_text(p: dict) -> str:
         return "✅ Убрано из «Нужен ответ»"
     if p["status"] == "done" and p["kind"] == "project.create":
         return "✅ Проект создан — «Задачи → Проекты»"
+    if p["status"] == "done" and p["kind"] == "people.org":
+        return "✅ В структуре — «Люди → Структура»"
     if p["status"] == "done" and p["kind"] == "kaiten.block":
         return "✅ Карточка заблокирована в Kaiten"
     if p["status"] == "done" and p["kind"] == "task.wait":

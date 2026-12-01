@@ -640,8 +640,13 @@ def needs_from_you(snap: dict | None = None, *, due: bool = False) -> dict:
         items.append({"kind": "remind", "c": c, "urgent": c["overdue"], "order": 0 if c["overdue"] else 4})
     # каждое предложение — своей строкой, без «Подтвердить все» (13.11.2026): директор разбирает их по одному.
     # Пачка (batch) — только подпись «по встрече …» у строки; предложения одной пачки идут подряд
+    # связи структуры (opsdash.org) — одной строкой «Claude предлагает N связей»: их принимают на экране структуры
+    org_props = [p for p in props if p["kind"] == "people.org"]
+    props = [p for p in props if p["kind"] != "people.org"]
     for p in props:
         items.append({"kind": "confirm", "p": p, "batch": p["batch"] or "", "urgent": False, "order": 1})
+    if org_props:
+        items.append({"kind": "confirm", "org": org_props, "urgent": False, "order": 1})
     for k in stale:
         items.append({"kind": "remind", "kaiten": k, "urgent": False, "order": 5})
     still = quiet.queue() if due else []
@@ -651,7 +656,7 @@ def needs_from_you(snap: dict | None = None, *, due: bool = False) -> dict:
     if no_due:
         items.append({"kind": "due", "tasks": no_due, "urgent": False, "order": 7})
     items.sort(key=lambda i: i["order"])
-    counts = {"confirm": len(props), "answer": len(attention), "remind": len(reminders) + len(stale), "quiet": len(still),
+    counts = {"confirm": len(props) + (1 if org_props else 0), "answer": len(attention), "remind": len(reminders) + len(stale), "quiet": len(still),
               "due": len(no_due)}
     return {"items": items, "counts": counts, "total": sum(counts.values()) - counts["due"] - counts["quiet"],
             "urgent": any(i["urgent"] for i in items)}
@@ -2552,9 +2557,10 @@ PEOPLE_SORTS = {"load": "По загрузке", "name": "По имени", "con
 
 
 @app.get("/people", response_class=HTMLResponse)
-def people(request: Request, edit: int = 0, person: int = 0, q: str = "", sort: str = "load"):
-    """Люди (5.13): кто, где найти, кто кому должен, последний контакт. Карточка человека — окном поверх списка."""
-    from opsdash import voice
+def people(request: Request, edit: int = 0, person: int = 0, q: str = "", sort: str = "load", view: str = ""):
+    """Люди (5.13): кто, где найти, кто кому должен, последний контакт. Карточка человека — окном поверх списка.
+    view=org — структура: кто кому подчиняется, предложения Claude пунктиром (opsdash.org). Выбранный вид помнится."""
+    from opsdash import jobs, org, voice
     from opsdash.sources import kaiten
 
     settings = config.load_settings()
@@ -2603,9 +2609,62 @@ def people(request: Request, edit: int = 0, person: int = 0, q: str = "", sort: 
         "AND sender_name != '' GROUP BY sender_name ORDER BY n DESC LIMIT 30") if r["sender_name"].lower() not in known
         and not any(r["sender_name"].lower() in k or k in r["sender_name"].lower() for k in known)][:3]
     current = by_id.get(edit) or by_id.get(person)
-    return render(request, "people.html", nav="people", items=shown, everyone=items, kusers=kusers, current=current,
+    view = view if view in ("list", "org") else (request.cookies.get("people_view") or "list")
+    view = view if view in ("list", "org") else "list"
+    tree = org.tree(items) if view == "org" else None
+    for p in items:
+        p["manager"] = by_id.get(p.get("manager_id"))
+        p["team"] = sum(1 for o in items if o.get("manager_id") == p["id"])
+    page = render(request, "people.html", nav="people", items=shown, everyone=items, kusers=kusers, current=current,
                   editing=bool(edit and current), voices=voice.voice_counts(), load=load, q=q.strip(), sort=sort,
-                  sorts=PEOPLE_SORTS, fresh=fresh)
+                  sorts=PEOPLE_SORTS, fresh=fresh, view=view, tree=tree, org_busy=jobs.pending("org"),
+                  org_ever=store.get_state(org.SEEN_KEY) is not None)
+    if request.query_params.get("view") in ("list", "org"):
+        page.set_cookie("people_view", view, max_age=365 * 86400, samesite="lax")
+    return page
+
+
+@app.post("/people/org/move")
+def people_org_move(person: int = Form(...), manager: str = Form(""), place: str = Form("")):
+    """Перенос плитки в «Структуре»: manager — новый руководитель; place=loose — без руководителя, outside — вне
+    структуры, inside — вернуть в структуру. Ответ JSON: экран обновится сам."""
+    from opsdash import org
+
+    try:
+        if place == "outside":
+            org.set_outside(person, True)
+        elif place == "inside":
+            org.set_outside(person, False)
+        else:
+            org.set_manager(person, int(manager) if manager.strip().isdigit() else None)
+    except org.OrgError as e:
+        return JSONResponse({"ok": False, "error": str(e)})
+    return JSONResponse({"ok": True})
+
+
+@app.post("/people/org/accept")
+def people_org_accept(pid: int = Form(0), all: int = Form(0)):
+    """«Принять» связь, предложенную Claude, или все разом. Сначала верхние уровни: связи ниже опираются на них."""
+    from opsdash import org
+
+    items = org.pending() if all else [p for p in org.pending() if p["id"] == pid]
+    items.sort(key=lambda p: p["id"])
+    done, failed = [], []
+    for p in items:
+        r = proposals.approve(p["id"])
+        (done if r["status"] == "done" else failed).append({"id": p["id"], "title": p["title"],
+                                                            "error": proposals.result_text(r)})
+    return JSONResponse({"ok": not failed, "done": [d["id"] for d in done], "failed": failed})
+
+
+@app.post("/people/org/reject")
+def people_org_reject(pid: int = Form(0), all: int = Form(0)):
+    from opsdash import org
+
+    ids = [p["id"] for p in org.pending()] if all else [pid]
+    for i in ids:
+        proposals.reject(i)
+    return JSONResponse({"ok": True, "rejected": ids})
 
 
 @app.post("/people/{pid}/voice/forget")
@@ -2619,13 +2678,25 @@ def people_voice_forget(request: Request, pid: int):
 @app.post("/people")
 def people_save(request: Request, name: str = Form(...), pid: int = Form(0), role: str = Form(""),
                 aliases: str = Form(""), telegram: str = Form(""), ymessenger: str = Form(""), email: str = Form(""),
-                kaiten_user_id: str = Form(""), notes: str = Form("")):
+                kaiten_user_id: str = Form(""), notes: str = Form(""), manager: str | None = Form(None)):
     alias_list = [a.strip() for a in aliases.split(",") if a.strip()]
     if pid:
         store.execute(
             "UPDATE people SET name=?, role=?, aliases=?, telegram=?, ymessenger=?, email=?, kaiten_user_id=?, notes=?, updated=? WHERE id=?",
             (name.strip(), role or None, store.json_col(alias_list), telegram or None, ymessenger or None, email or None,
              int(kaiten_user_id) if kaiten_user_id.strip().isdigit() else None, notes or None, store.utcnow(), pid))
+        if manager is not None:  # поле «Руководитель» в форме: номер, пусто — нет руководителя, outside — вне структуры
+            from opsdash import org
+
+            row = store.row("SELECT manager_id, org_out FROM people WHERE id=?", (pid,))
+            try:
+                if manager == "outside":
+                    if not row["org_out"]:
+                        org.set_outside(pid, True)
+                elif (int(manager) if manager.isdigit() else None) != row["manager_id"] or row["org_out"]:
+                    org.set_manager(pid, int(manager) if manager.isdigit() else None)
+            except org.OrgError as e:
+                return back(request, err=f"Данные сохранены, руководитель — нет: {e}", to="/people")
     else:
         records.upsert_person(name.strip(), role=role or None, aliases=alias_list, telegram=telegram or None,
                               ymessenger=ymessenger or None, email=email or None,
@@ -2646,7 +2717,7 @@ def people_delete(request: Request, pid: int):
 # --- журнал ------------------------------------------------------------------------
 
 CLAUDE_JOBS = {"triage", "process-meeting", "followup", "digest", "weekly", "groups", "briefs", "anthology",
-               "company-context", "projects", "ask", "voice", "chat"}
+               "company-context", "projects", "org", "ask", "voice", "chat"}
 
 
 @app.get("/journal", response_class=HTMLResponse)
@@ -2782,7 +2853,7 @@ def job_run(request: Request, name: str = Form(...)):
         return back(request, err=f"«{jobs.TITLES.get(name, name)}» — задание архивного раздела. Включите раздел в "
                                  "Настройки → Архивные разделы")
     args = {"force": True} if name == "triage" else None
-    heavy = name in ("triage", "digest", "anthology", "company-context", "projects", "memory-day", "memory-backfill",
+    heavy = name in ("triage", "digest", "anthology", "company-context", "projects", "org", "memory-day", "memory-backfill",
                      "memory-leads")  # запуски Claude — не мешать сбору
     jobs.submit(name, "heavy" if heavy else "light", args)
     return back(request, f"Запущено: {jobs.TITLES.get(name, name)}")

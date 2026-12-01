@@ -37,7 +37,7 @@ DESKS = [
     {"key": "triage", "title": "Секретарь",
      "what": "Разбирает сообщения: кто ждёт ответа, какие прозвучали задачи, как движутся старые; по понедельникам "
              "собирает проекты",
-     "jobs": ["triage", "projects", "task-log", "lessons", "decisions"],
+     "jobs": ["triage", "projects", "org", "task-log", "lessons", "decisions"],
      "run": [("triage", "Разобрать сейчас"), ("projects", "Собрать проекты"), ("lessons", "Уроки из «Нет»"),
              ("decisions", "Решения ↔ задачи")],
      "link": ("/chats", "Переписка")},

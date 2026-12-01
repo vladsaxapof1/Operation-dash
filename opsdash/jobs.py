@@ -540,6 +540,25 @@ def job_projects(**_) -> str:
     return " · ".join(parts) if parts else "проекты собраны, новых предложений нет"
 
 
+def job_org(**_) -> str:
+    """Структура (opsdash.org): Claude по ролям, переписке и встречам предлагает, кто кому подчиняется."""
+    from opsdash import org
+
+    settings = config.load_settings()
+    prompt = (
+        "Собери структуру компании строго по навыку org (.claude/skills/org/SKILL.md): кто кому подчиняется, кто вне "
+        "структуры. Это фоновый запуск: директор видит предложения в «Люди → Структура» и узнаёт итог через ./ops notify."
+    )
+    before = {p["id"] for p in store.rows("SELECT id FROM proposals WHERE kind=?", (org.KIND,))}
+    brain.run(prompt, model=settings["claude"]["model_digest"], job="org", timeout_min=20)
+    org.remember_seen()
+    waiting = org.pending()
+    n = sum(1 for p in waiting if p["id"] not in before)
+    asked = {p["payload"].get("person_id") for p in waiting}
+    left = sum(1 for p in org.unplaced() if p["id"] not in asked)  # без места и без предложения
+    return (f"предложено связей: {n}" if n else "новых связей нет") + (f" · ещё не в структуре: {left}" if left else "")
+
+
 PROJECTS_PILE = 5  # новых задач вне проектов, после которых проекты собираются, не дожидаясь понедельника
 PROJECTS_GAP = 20 * 60  # минут: такая сборка — не чаще раза в день
 BACKFILL_RETRY = 30  # минут: наполнение памяти «идёт», а задания нет (перезапуск, сбой Claude) — продолжить через столько
@@ -740,6 +759,7 @@ REGISTRY = {
     "followup": job_followup,
     "company-context": job_company_context,
     "projects": job_projects,
+    "org": job_org,
     "stale": job_stale,
     "ask": job_ask,
     "voice": job_voice,
@@ -785,6 +805,7 @@ TITLES = {
     "followup": "Текст итогов встречи (Claude)",
     "company-context": "Сводка «О компании» для Claude",
     "projects": "Сборка проектов (Claude)",
+    "org": "Сборка структуры (Claude)",
     "stale": "Напоминания: Kaiten без движения",
     "ask": "Вопрос из Telegram (Claude)",
     "voice": "Голосовое из Telegram",
@@ -1098,6 +1119,13 @@ def tick(settings: dict | None = None) -> list[str]:
     elif (sch.get("projects_weekly") and config.now(settings).weekday() != 0 and in_work_hours(settings)
           and _due("projects", PROJECTS_GAP) and projects_pile() >= PROJECTS_PILE):
         go("projects", "heavy")
+    # структура: после первой сборки кнопкой — сама, когда в «Людях» появилось ORG_PILE новых людей вне структуры,
+    # в рабочее время и не чаще раза в день
+    from opsdash import org
+
+    if in_work_hours(settings) and _due("org", 24 * 60) and store.get_state(org.SEEN_KEY) is not None \
+            and org.pile() >= org.ORG_PILE:
+        go("org", "heavy")
     # «Память»: факты из переписки за день — до вечернего дайджеста; разовое наполнение из разборов — один раз после
     # обновления, в рабочее время; выжимки страниц — раз в день, если набралось новое
     mem = settings.get("memory") or {}

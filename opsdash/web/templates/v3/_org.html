@@ -1,0 +1,78 @@
+{#- «Люди → Структура» (opsdash.org): дерево сверху вниз, команды из одних исполнителей стоят столбиком под
+    руководителем. Предложения Claude нарисованы пунктиром: «Принять» на плитке или «Принять все» сверху.
+    «Редактировать» включает перенос плиток (static/org.js): плитка на плитку меняет руководителя, в «Ещё не
+    в структуре» убирает его, в «Вне структуры» отмечает внешнего человека. На телефоне то же дерево идёт списком
+    с отступами (v3-org.css) #}
+{% macro tile(p, n=none) %}
+{%- set pr = n.proposal if n else p.org_proposal -%}
+{%- set sug = n and n.suggested -%}
+<div class="oc-t{{ ' sug' if sug }}{{ ' ask' if pr and not sug }}" data-person="{{ p.id }}" data-name="{{ p.name }}">
+  <a class="oc-main" href="?view=org&person={{ p.id }}" data-dlg-open="person-{{ p.id }}">
+    <span class="kn-av" aria-hidden="true">{{ (p.name.split(' ') | map('first') | join(''))[:2] | upper }}</span>
+    <span class="oc-tx"><b>{{ p.name }}</b><span>{{ p.role or 'роль не указана' }}</span></span>
+  </a>
+  {% if n and n.size %}<button type="button" class="oc-fold" data-fold aria-expanded="true" title="Свернуть команду" aria-label="Свернуть команду {{ p.name }}: {{ n.size }} {{ plural(n.size, 'человек', 'человека', 'человек') }}"><span>{{ n.size }}</span>{{ icons.icon('chevron', 14) }}</button>{% endif %}
+  {% if pr %}
+  {%- set mid = pr.payload.manager_id -%}
+  {%- set other = tree.by_id.get(mid) if mid else none -%}
+  <div class="oc-q" data-proposal="{{ pr.id }}">
+    <span class="oc-qt">{% if sug %}{{ pr.reason }}{% elif pr.payload.outside %}Claude: вне структуры{% elif other %}Claude: руководитель {{ other.name }}{% endif %}</span>
+    {{ ui.help(pr.reason ~ ((' «' ~ pr.payload.quote ~ '»') if pr.payload.quote else '')) }}
+    <button type="button" class="oc-yes" data-org-accept="{{ pr.id }}" title="Принять" aria-label="Принять: {{ pr.title }}">{{ icons.icon('check', 15) }}</button>
+    <button type="button" class="oc-no" data-org-reject="{{ pr.id }}" title="Отклонить" aria-label="Отклонить: {{ pr.title }}">{{ icons.icon('close', 15) }}</button>
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% macro node(n) %}
+{%- set leaves = n.kids and not (n.kids | selectattr('size') | list) -%}
+<li class="oc-n{{ ' sug' if n.suggested }}" data-node="{{ n.p.id }}">
+  {{ tile(n.p, n) }}
+  {% if n.kids %}<ul class="oc-k{{ ' stack' if leaves }}">{% for k in n.kids %}{{ node(k) }}{% endfor %}</ul>{% endif %}
+</li>
+{% endmacro %}
+
+<div class="oc-wrap" data-org{% if org_busy %} data-org-busy{% endif %}>
+{% if org_busy %}
+<section class="oc-note" role="status">{{ icons.icon('ask', 18) }}<span>Claude собирает структуру: смотрит роли, память, встречи и переписку. Это займёт несколько минут, предложения появятся здесь пунктиром.</span></section>
+{% endif %}
+
+{% if tree.pending %}
+<section class="oc-claude" data-org-banner aria-label="Предложения Claude">
+  <span class="oc-claude-ic" aria-hidden="true">{{ icons.icon('ask', 18) }}</span>
+  <div class="oc-claude-tx"><b>Claude предлагает {{ tree.pending | length }} {{ plural(tree.pending | length, 'связь', 'связи', 'связей') }}</b>
+    <span class="kn-cap">На схеме они пунктиром. Примите по одной на плитке или все разом; неверную плитку потом можно перетащить.</span></div>
+  <button type="button" class="btn" data-org-reject-all>Отклонить все</button>
+  <button type="button" class="btn primary" data-org-accept-all>Принять все</button>
+</section>
+{% endif %}
+
+<p class="oc-edit-hint" role="status" hidden>Перетащите плитку на руководителя. Плитка в «Ещё не в структуре» остаётся без руководителя, в «Вне структуры» считается внешним человеком. Выбрать руководителя из списка можно в карточке человека.</p>
+
+{% if tree.roots %}
+<div class="oc-scroll" data-org-scroll>
+  <ul class="oc-k oc-root">{% for r in tree.roots %}{{ node(r) }}{% endfor %}</ul>
+</div>
+{% elif not org_busy %}
+<section class="oc-empty">
+  <h2>Структуры пока нет</h2>
+  <p>Claude пройдёт по ролям, памяти, встречам и переписке и предложит, кто кому подчиняется. Вы примете связи по одной или все разом.</p>
+  <form method="post" action="/jobs/run" data-busy="Claude собирает структуру…"><input type="hidden" name="name" value="org">
+    <button class="btn primary">{{ icons.icon('ask', 16) }}Собрать структуру с Claude</button></form>
+  <span class="kn-cap">Или нажмите «Редактировать» и разложите плитки сами.</span>
+</section>
+{% endif %}
+
+<section class="oc-pool" data-org-drop="loose" aria-label="Ещё не в структуре">
+  <div class="oc-pool-h"><h2>Ещё не в структуре</h2><span class="d3-n">{{ tree.loose | length }}</span>
+    <span class="kn-cap oc-pool-x">{{ 'Перетащите сюда, чтобы убрать руководителя' if tree.loose else 'Все люди на своих местах.' }}</span></div>
+  {% if tree.loose %}<div class="oc-grid">{% for p in tree.loose %}{{ tile(p) }}{% endfor %}</div>{% endif %}
+</section>
+
+<section class="oc-pool out" data-org-drop="outside" aria-label="Вне структуры">
+  <div class="oc-pool-h"><h2>Вне структуры</h2><span class="d3-n">{{ tree.outside | length }}</span>
+    <span class="kn-cap oc-pool-x">Внешние люди: консультанты, партнёры, подрядчики. Схема их не показывает.</span></div>
+  {% if tree.outside %}<div class="oc-grid">{% for p in tree.outside %}{{ tile(p) }}{% endfor %}</div>{% endif %}
+</section>
+</div>

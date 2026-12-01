@@ -155,6 +155,15 @@
     {% endcall %}
   </div>
 
+  {% elif it.org %}
+  {#- связи структуры одной строкой: принимают на экране «Люди → Структура» (по одной или все разом) #}
+  <span class="h3-tile neu" aria-hidden="true">{{ icons.icon('people', 18) }}</span>
+  <div class="h3-b">
+    <div class="h3-kick">Подтвердить · структура</div>
+    <h3 class="h3-ttl d3-ell">Claude предлагает {{ it.org | length }} {{ plural(it.org | length, 'связь', 'связи', 'связей') }} «кто кому подчиняется»</h3>
+    <p class="h3-ctx d3-ell">{% for p in it.org[:3] %}{{ p.title }}{{ ' · ' if not loop.last }}{% endfor %}</p>
+  </div>
+  <div class="h3-ax"><a class="btn primary wide" href="/people?view=org">Посмотреть</a><span></span></div>
   {% else %}{% set p = it.p %}
   {#- предложения по одному: «Да» и «Нет» рядом; откуда пачка, видно в строке типа #}
   {% set d = describe(p).split('\n')[1:] %}

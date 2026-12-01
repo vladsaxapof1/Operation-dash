@@ -727,6 +727,10 @@ MIGRATIONS = [
     ("skill_rules", "scope", "TEXT DEFAULT 'own'"),  # own — личное правило | shared — общее с напарником
     ("skill_rules", "team_uid", "TEXT"),
     ("skill_rules", "team_author", "TEXT"),
+    # структура (2.0.71, opsdash.org): кто кому подчиняется — руководитель из тех же «Людей»; «вне структуры» —
+    # внешние люди (консультант, партнёр), дерево их не показывает
+    ("people", "manager_id", "INTEGER"),
+    ("people", "org_out", "INTEGER DEFAULT 0"),
 ]
 
 

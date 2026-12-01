@@ -498,7 +498,8 @@ def nudge_card(card_id: int) -> dict:
 
 
 def send_approvals(bot: Bot, chat_id: str, one_by_one: bool = False) -> None:
-    items = proposals.list_proposals("pending")
+    # связи структуры принимают на экране «Люди → Структура», а не кнопками в боте
+    items = [p for p in proposals.list_proposals("pending") if p["kind"] != "people.org"]
     if not items:
         bot.send(chat_id, "Ничего не ждёт подтверждения 👌")
         return

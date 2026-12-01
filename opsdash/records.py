@@ -104,6 +104,9 @@ def upsert_person(name: str, *, role=None, aliases=None, telegram=None, ymesseng
 
 
 def delete_person(person_id: int) -> None:
+    from opsdash import org
+
+    org.on_delete(person_id)  # подчинённые переходят к его руководителю
     store.execute("DELETE FROM people WHERE id=?", (person_id,))
     team.fill()
 
