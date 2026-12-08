@@ -141,6 +141,14 @@ def register(app: FastAPI, render, templates, back) -> None:
             return back(request, err=f"Не открылось: {e}")
         return back(request, "Сессия агента открыта в приложении Claude: напишите, что поправить")
 
+    @app.post("/autorun/{rid}/open")
+    def autorun_open(request: Request, rid: int):
+        try:
+            autorun.open_session(rid)
+        except (ValueError, OSError) as e:
+            return back(request, err=f"Не открылось: {e}")
+        return back(request, "Сессия агента открыта в приложении Claude")
+
     @app.post("/autorun/{rid}/stop")
     def autorun_stop(request: Request, rid: int):
         try:

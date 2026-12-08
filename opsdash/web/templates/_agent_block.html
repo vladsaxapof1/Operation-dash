@@ -44,12 +44,13 @@
     <div class="agent-block-a">
       {% if ar.status == 'review' %}
       <form class="inline" method="post" action="/autorun/{{ ar.id }}/accept" data-busy="Закрываю…"><button class="btn sm primary" title="Задача закроется: результат агента принят">Принять</button></form>
-      {% if ar.resume %}<form class="inline" method="post" action="/autorun/{{ ar.id }}/refine" data-busy="Открываю…"><button class="btn sm" title="Та же сессия откроется в приложении Claude: напишите агенту, что поправить">Доработать</button></form>{% endif %}
+      {% if ar.resume %}<form class="inline" method="post" action="/autorun/{{ ar.id }}/refine" data-busy="Открываю…"><button class="btn sm" title="Та же сессия откроется в приложении Claude: напишите агенту, что поправить. «Принять» уйдёт, за сессией PULSE будет следить">Доработать</button></form>
+      <form class="inline" method="post" action="/autorun/{{ ar.id }}/open" data-busy="Открываю…"><button class="btn sm ghost" title="Посмотреть в приложении Claude, как агент работал: что читал, что писал, чем закончил. Задача останется на проверке">Открыть сессию</button></form>{% endif %}
       {% elif ar.status in ('brief', 'queued', 'running') %}
       <form class="inline" method="post" action="/autorun/{{ ar.id }}/stop" data-confirm="Остановить агента по задаче «{{ c | headline }}»?"><button class="btn sm ghost">Остановить</button></form>
       {% else %}
       <form class="inline" method="post" action="/autorun/start" data-busy="Ставлю в очередь…"><input type="hidden" name="task" value="{{ c.id }}"><input type="hidden" name="folder" value="{{ ar.folder }}"><button class="btn sm">Запустить снова</button></form>
-      {% if ar.resume %}<form class="inline" method="post" action="/autorun/{{ ar.id }}/refine" data-busy="Открываю…"><button class="btn sm ghost">Открыть в Claude</button></form>{% endif %}
+      {% if ar.resume %}<form class="inline" method="post" action="/autorun/{{ ar.id }}/open" data-busy="Открываю…"><button class="btn sm ghost" title="Посмотреть в приложении Claude, как агент работал и на чём остановился">Открыть сессию</button></form>{% endif %}
       {% endif %}
       {% if ar.out_dir and ar.status not in ('brief', 'queued') %}<form class="inline" method="post" action="/office/open"><input type="hidden" name="path" value="{{ ar.out_dir }}"><button class="btn sm ghost" title="{{ ar.out_dir }}">Папка результата</button></form>{% endif %}
     </div>

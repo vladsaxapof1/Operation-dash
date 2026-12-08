@@ -237,7 +237,15 @@ def test_run_puts_result_on_review(work, tmp_path, monkeypatch, client):
     # окно задачи и метка на карточке
     page = client.get(f"/commitments?task={cid}").text
     assert "Агент сделал сам, проверьте" in page and f"/autorun/{rid}/accept" in page and "запрос.sql" in page
+    assert f"/autorun/{rid}/open" in page and "Открыть сессию" in page and f"/autorun/{rid}/refine" in page
     assert 'class="agent-chip waiting"' in page and "проверить" in page
+
+    # «Открыть сессию» в окне задачи: приложение Claude, задача остаётся на проверке
+    opened = []
+    monkeypatch.setattr(agents, "open_url", opened.append)
+    client.post(f"/autorun/{rid}/open", headers={"referer": f"http://localhost:8765/commitments?task={cid}"})
+    assert opened == [f"claude://resume?session={SID}"]
+    assert store.row("SELECT status FROM agent_autoruns WHERE id=?", (rid,))["status"] == "review"
 
     # «Принять» в окне задачи: задача закрыта, предложение принято
     client.post(f"/autorun/{rid}/accept", headers={"referer": f"http://localhost:8765/commitments?task={cid}"})
@@ -257,9 +265,16 @@ def test_decline_returns_task_and_refine_opens_session(work, tmp_path, monkeypat
     assert _last_log(cid) == "Работу агента не приняли — задача снова у вас"
 
     other, rid2 = _queued(work, tmp_path, monkeypatch, title="Выгрузка по партнёрам")
+    with pytest.raises(ValueError):  # пока агент в очереди или работает, сессию держит его процесс
+        autorun.open_session(rid2, open_app=False)
     autorun.run(rid2)
     opened = []
     monkeypatch.setattr(agents, "open_url", opened.append)
+    # «Открыть сессию»: только посмотреть — задача на проверке, «Принять» ждёт
+    assert autorun.open_session(rid2) == f"claude://resume?session={SID}" and opened == [f"claude://resume?session={SID}"]
+    r = store.row("SELECT * FROM agent_autoruns WHERE id=?", (rid2,))
+    assert r["status"] == "review" and proposals.get(r["proposal_id"])["status"] == "pending"
+    opened.clear()
     assert autorun.refine(rid2) == f"claude://resume?session={SID}" and opened == [f"claude://resume?session={SID}"]
     r = store.row("SELECT * FROM agent_autoruns WHERE id=?", (rid2,))
     assert r["status"] == "refine" and proposals.get(r["proposal_id"])["status"] == "rejected"

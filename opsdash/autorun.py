@@ -889,6 +889,23 @@ def refine(rid: int, open_app: bool = True) -> str:
     return url
 
 
+def open_session(rid: int, open_app: bool = True) -> str:
+    """«Открыть сессию»: посмотреть, как агент работал, — та же сессия в приложении Claude, задача остаётся, где была
+    («на проверке» — с «Принять»). Уже открытую сессию приложение не берёт второй раз, а показывает (проверено 08.12.2026).
+    Пока агент работает, сессию держит его процесс — открыть нельзя."""
+    from opsdash import agents
+
+    r = _row(rid)
+    if not r or r["status"] in ACTIVE:
+        raise ValueError("Агент ещё работает — сессию можно открыть, когда он закончит")
+    url = resume_link(r)
+    if not url:
+        raise ValueError("Сессии агента нет")
+    if open_app:
+        agents.open_url(url)
+    return url
+
+
 def stop(rid: int) -> str:
     """Остановить: идёт — прервать агента, в очереди или собирает бриф — убрать из очереди."""
     from opsdash import agents
