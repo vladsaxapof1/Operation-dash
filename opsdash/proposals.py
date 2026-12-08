@@ -43,6 +43,8 @@ KINDS = {
     "team.same": "Та же задача, что у напарника",
     "team.same_project": "Тот же проект, что у напарника",
     "autonomy.on": "Доверить действие PULSE",
+    "agent.accept": "Принять работу агента",
+    "autorun.trust": "Запускать агента самому",
 }
 
 # надпись на кнопке подтверждения — что произойдёт, а не просто «Да»
@@ -71,6 +73,8 @@ ACTIONS = {
     "team.same": "Связать",
     "team.same_project": "Связать",
     "autonomy.on": "Доверить",
+    "agent.accept": "Принять",
+    "autorun.trust": "Запускать сам",
 }
 
 
@@ -327,6 +331,31 @@ def propose_autonomy(*, key: str, reason: str, stats: dict | None = None) -> dic
     payload = {"key": key, **{k: (stats or {}).get(k) for k in ("yes", "no", "decided")}}
     return _create("autonomy.on", f"Пусть PULSE сам {autonomy.DOING[key]}", payload, autonomy_key="autonomy_on",
                    reason=reason, source_ref=None, batch="autonomy")
+
+
+def propose_agent_accept(*, commitment_id: int, run_id: int, label: str, reason: str,
+                         source_ref: str | None = None) -> dict:
+    """Агент сделал задачу сам (opsdash.autorun) — «Принять»: задача закроется. Только с «Да» директора: результат
+    на проверке, автономия «Сам» здесь не действует (autonomy_key вне настроек)."""
+    c = store.row("SELECT status FROM commitments WHERE id=?", (int(commitment_id),))
+    if not c or c["status"] != "open":
+        raise ProposalError(f"Задача [{commitment_id}] уже закрыта")
+    return _create("agent.accept", label, {"commitment_id": int(commitment_id), "run_id": int(run_id)},
+                   autonomy_key="agent_accept", reason=reason, source_ref=source_ref, batch="autorun")
+
+
+def propose_autorun_trust(*, kind: str, reason: str, enable: bool = False) -> dict:
+    """«Запускать такие сам?» (opsdash.autorun): «Да» — PULSE сам отдаёт агенту задачи этого вида; enable — и включит
+    автозапуск агента. Сам себя не выполняет ни в каком режиме."""
+    from opsdash import autorun
+
+    if kind not in autorun.KIND_TITLES:
+        raise ProposalError(f"Нет такого вида задач: {kind}")
+    title = autorun.KIND_TITLES[kind]
+    label = (f"Пусть PULSE сам отдаёт агенту задачи вида «{title}»" if enable
+             else f"Запускать агента самому на задачи вида «{title}»?")
+    return _create("autorun.trust", label, {"kind": kind, "enable": bool(enable)}, autonomy_key="autorun_trust",
+                   reason=reason, source_ref=None, batch="autorun")
 
 
 def propose_team_suggest(*, commitment_id: int, changes: dict, title: str, author: str) -> dict:
@@ -695,6 +724,10 @@ def reject(pid: int, note: str | None = None) -> dict:
         from opsdash import memory
 
         memory.on_reject(p)
+    if p and p["kind"] == "agent.accept" and p["status"] == "rejected" and not note:
+        from opsdash import autorun
+
+        autorun.on_decline(p)
     return p
 
 
@@ -932,6 +965,17 @@ def execute(p: dict) -> dict:
         from opsdash import autonomy
 
         return autonomy.turn_on(pl["key"])
+    if kind == "agent.accept":
+        from opsdash import autorun
+
+        try:
+            return autorun.on_accept(pl["run_id"])
+        except ValueError as e:
+            raise ProposalError(str(e)) from e
+    if kind == "autorun.trust":
+        from opsdash import autorun
+
+        return autorun.trust_kind(pl["kind"])
     raise ProposalError(f"Неизвестный тип предложения: {kind}")
 
 
@@ -968,6 +1012,8 @@ def links(p: dict) -> list[tuple[str, str]]:
         out.append(("Структура", "/people?view=org"))
     if p["kind"] == "autonomy.on":
         out.append(("Автономия", "/settings?tab=autonomy"))
+    if p["kind"] == "autorun.trust":
+        out.append(("Автозапуск агента", "/settings?tab=office#autorun"))
     if p["kind"] == "project.create" and isinstance(p.get("result"), dict) and p["result"].get("project_id"):
         out.append(("Проект", f"/projects/{p['result']['project_id']}"))
     other = pl.get("into") or pl.get("waits_for")
@@ -986,6 +1032,8 @@ def links(p: dict) -> list[tuple[str, str]]:
         desktop = store.scalar("SELECT desktop_id FROM agent_sessions WHERE id=?", (ref,))
         if desktop:
             out.append(("Сессия агента", f"claude://code/continue?session={desktop}"))
+        elif p["kind"] == "agent.accept" and re.fullmatch(r"[0-9a-f-]{36}", ref):  # запуск claude -p: приложение заберёт
+            out.append(("Сессия агента", f"claude://resume?session={ref}"))
     if kind == "meeting" and ref:
         out.append(("Встреча", f"/meetings/{ref}?tab=transcript" if p["kind"] == "task.done" else f"/meetings/{ref}"))
     elif kind in ("telegram", "ymessenger", "pachca", "slack", "mail") and ref.isdigit():
@@ -1038,6 +1086,23 @@ def describe(p: dict) -> str:
         if autonomy.VISIBLE.get(key):
             lines.append(autonomy.VISIBLE[key])
         lines.append(f"«Пока нет»: PULSE спросит снова через {autonomy.SNOOZE_DAYS} дней.")
+        return "\n".join(lines)
+    if p["kind"] == "agent.accept":
+        if p.get("reason"):
+            lines.append(f"Что сделал агент: {p['reason']}")
+        lines.append(f"«{action(p)}» — задача закроется в PULSE. «Нет» — задача останется открытой и вернётся в план "
+                     "дня; доработать с агентом можно из окна задачи («Доработать»).")
+        return "\n".join(lines)
+    if p["kind"] == "autorun.trust":
+        from opsdash import autorun
+
+        if p.get("reason"):
+            lines.append(f"{p['reason']}.")
+        lines.append(f"«{action(p)}»: PULSE сам соберёт бриф и запустит агента в папке проекта. Писать он будет только "
+                     f"в подпапку «{autorun.OUT_ROOT}», без команд терминала и записи наружу; результат придёт вам "
+                     "на проверку." + (" Это включит автозапуск агента." if pl.get("enable") else "")
+                     + " Лимиты и виды задач — Настройки → Офис.")
+        lines.append(f"«Пока нет»: PULSE спросит снова через {autorun.SNOOZE_DAYS} дней.")
         return "\n".join(lines)
     if p["kind"] == "attention.done":
         if p.get("reason"):
@@ -1159,6 +1224,10 @@ def result_text(p: dict) -> str:
         return "✅ Дубль объединён с задачей"
     if p["status"] == "done" and p["kind"] == "task.meeting":
         return "✅ Встреча — на карточке задачи"
+    if p["status"] == "done" and p["kind"] == "agent.accept":
+        return "✅ Работа агента принята, задача закрыта"
+    if p["status"] == "done" and p["kind"] == "autorun.trust":
+        return "✅ Такие задачи PULSE теперь отдаёт агенту сам. Выключить — Настройки → Офис"
     if p["status"] == "done" and p["kind"] == "autonomy.on":
         return "✅ Теперь PULSE делает это сам. Выключить — Настройки → Автономия"
     if p["status"] == "done" and p["kind"] == "task.log":

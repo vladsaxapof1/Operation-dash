@@ -17,7 +17,7 @@ KEEP_HOURS = 24
 LIMIT = 20
 # успешное выполнение этих заданий — не новость: они идут постоянно или директор и так видит результат
 QUIET = {"housekeeping", "docs-index", "agents-index", "agents-watch", "ask", "voice", "recordings", "update-check",
-         "memory-index", "memory-embed", "team-sync", "autonomy"}
+         "memory-index", "memory-embed", "team-sync", "autonomy", "autorun", "autorun-run"}  # автозапуск пишет сам
 # «Сейчас» в углу: что делает Claude или расшифровка; сбор и обслуживание — секунды, о них не пишем
 BUSY = {"triage", "process-meeting", "transcribe", "digest", "weekly", "groups", "briefs", "followup", "anthology",
         "company-context", "chat", "update", "projects", "agent-brief", "task-log", "first-finds", "lessons", "decisions",
@@ -115,6 +115,9 @@ def from_job(name: str, args: dict | None, result: str | None, error: str | None
 def _from_job(name: str, args: dict, result: str, error: str | None) -> None:
     if not error and (name in QUIET or name.startswith("collect:")):
         return
+    if name == "agent-brief" and not error and store.row(
+            "SELECT 1 FROM agent_autoruns WHERE brief_id=? AND status IN ('brief', 'queued')", (args.get("brief_id"),)):
+        return  # бриф для «Автозапуска агента»: о нём скажет результат агента, а не готовый промт
     s = summary(name, args, result, error)
     if s:
         add(name, s["title"], s["text"], s["link"], s["level"], merge_hours=6 if error else 0)
@@ -191,6 +194,15 @@ def summary(name: str, args: dict, result: str, error: str | None) -> dict | Non
             return done("Собрал ход задачи" if found else "Ход задачи: нового не нашлось",
                         f"«{records.headline(c)}»" + (f" — {result}" if found else ""),
                         f"/commitments?task={c['id']}", "ok" if found else "info")
+    elif name == "autorun-run":
+        a = store.row("SELECT a.commitment_id, a.status, c.title, c.what FROM agent_autoruns a "
+                      "JOIN commitments c ON c.id = a.commitment_id WHERE a.id=?", (args.get("run_id"),))
+        if a:
+            from opsdash import records
+
+            ok = a["status"] in ("review", "accepted", "refine", "declined")
+            return done("Агент сделал задачу" if ok else "Агент не справился", f"«{records.headline(a)}» — {result}",
+                        f"/commitments?task={a['commitment_id']}", "ok" if ok else "bad")
     elif name == "update":
         return done("PULSE обновлён", result, "/settings?tab=updates")
     return None

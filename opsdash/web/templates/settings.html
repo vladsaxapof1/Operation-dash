@@ -117,6 +117,25 @@
   </form>
 </div></section>
 
+{% set ar = autorun_status(settings) %}
+<section class="card" id="autorun"><div class="card-h"><h2>Автозапуск агента</h2><span class="muted small">{{ ('включён · сегодня ' ~ ar.today ~ ' из ' ~ ar.per_day) if ar.enabled else 'выключен' }}</span></div><div class="card-b">
+  <p>Задачи с пометкой «можно поручить агенту» PULSE отдаёт агенту сам: собирает бриф и запускает Claude Code в папке проекта. Агент читает эту папку и пишет только в её подпапку «_PULSE агент», без команд терминала и без записи в Kaiten, мессенджеры, почту и git. Результат приходит вам на проверку: «Принять» закроет задачу, «Доработать» откроет ту же сессию в приложении Claude.</p>
+  <form method="post" action="/settings/autorun">
+    <label class="check"><input type="checkbox" name="enabled" value="1" {{ 'checked' if ar.enabled }}> Агент делает задачи сам</label>
+    <label>Запусков в день</label><input type="number" name="per_day" value="{{ ar.settings.per_day }}" min="1" max="20" style="max-width:120px">
+    <label>Тайм-аут, минут</label><input type="number" name="timeout_minutes" value="{{ ar.settings.timeout_minutes }}" min="5" max="240" style="max-width:120px">
+    <label>Когда запускать</label>
+    <div><input type="time" name="start" value="{{ ar.settings.start | hhmm }}" style="max-width:120px"> — <input type="time" name="end" value="{{ ar.settings.end | hhmm }}" style="max-width:120px"></div>
+    <label class="check"><input type="checkbox" name="workdays" value="1" {{ 'checked' if ar.settings.workdays }}> Только в рабочие дни</label>
+    <input type="hidden" name="model" value="{{ ar.settings.model or '' }}">
+    <label>Какие задачи агент делает сам</label>
+    {% for k in ar.kinds.values() %}
+    <div class="row" style="gap:10px;align-items:center"><select name="kind_{{ k.key }}" style="max-width:160px" aria-label="{{ k.title }}">{% for m, t in AUTORUN_MODES.items() %}<option value="{{ m }}" {{ 'selected' if k.mode == m }}>{{ t }}</option>{% endfor %}</select> <b>{{ k.title }}</b> <span class="muted small">{{ k.line }}</span></div>
+    {% endfor %}
+    <div class="form-actions"><button class="btn primary">Сохранить</button></div>
+  </form>
+</div></section>
+
 {% elif tab == 'docs' %}
 {#- папки с документами — своим пунктом подменю: в архиве раздела карточки «Документы» в каталоге нет #}
 {% if not docs_on %}

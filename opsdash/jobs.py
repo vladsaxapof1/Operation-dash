@@ -744,6 +744,21 @@ def job_importance(**_) -> str:
     return priorities.job_importance()
 
 
+def job_autorun(**_) -> str:
+    """«Автозапуск агента» (opsdash.autorun): дочитать брифы, отдать агенту задачи доверенных видов, запустить
+    следующего из очереди, спросить «Запускать такие сам?»."""
+    from opsdash import autorun
+
+    return autorun.tick()
+
+
+def job_autorun_run(run_id: int, **_) -> str:
+    """Агент делает задачу по брифу (claude -p в папке проекта) — в своей очереди agent, по одному."""
+    from opsdash import autorun
+
+    return autorun.run(int(run_id))
+
+
 def _first_finds() -> str:
     """«Первые находки» после мастера первого запуска (opsdash.welcome)."""
     from opsdash import welcome
@@ -781,6 +796,8 @@ REGISTRY = {
     "voice": job_voice,
     "chat": job_chat,
     "agent-brief": job_agent_brief,
+    "autorun": job_autorun,
+    "autorun-run": job_autorun_run,
     "task-log": job_task_log,
     "housekeeping": job_housekeeping,
     "update-check": job_update_check,
@@ -828,6 +845,8 @@ TITLES = {
     "voice": "Голосовое из Telegram",
     "chat": "Спросить PULSE",
     "agent-brief": "Промт для агента (Claude)",
+    "autorun": "Автозапуск агента: очередь",
+    "autorun-run": "Агент делает задачу (Claude Code)",
     "task-log": "Ход задачи (Claude)",
     "housekeeping": "Обслуживание",
     "update-check": "Проверка обновлений PULSE",
@@ -1072,6 +1091,12 @@ def tick(settings: dict | None = None) -> list[str]:
 
         if agents.watching():
             go("agents-watch")
+    # «Автозапуск агента»: включён — очередь раз в 2 минуты; выключен — раз в полчаса, только «Запускать такие сам?»
+    # и поручения, которые директор отдал агенту сам (./ops autorun start, кнопка в окне задачи)
+    from opsdash import autorun
+
+    if _due("autorun", 2 if autorun.enabled(settings) or autorun.busy() else 30):
+        go("autorun")
     # раз в сутки (и при первом запуске) — не вышла ли новая версия PULSE; ставит её директор кнопкой
     if settings["updates"].get("auto_check") and settings["updates"].get("repo") and _due("update-check", 24 * 60):
         go("update-check")
@@ -1187,7 +1212,7 @@ def tick(settings: dict | None = None) -> list[str]:
 
 
 def start_workers(stop: threading.Event) -> list[threading.Thread]:
-    for kind in ("light", "heavy", "transcribe", "interactive", "chat"):
+    for kind in ("light", "heavy", "transcribe", "interactive", "chat", "agent"):
         _queues[kind] = queue.Queue()
     # задания, прерванные выключением компьютера, — продолжаем (поставленные на паузу ждут «Продолжить»)
     store.execute("UPDATE jobs SET running=0")
@@ -1198,12 +1223,15 @@ def start_workers(stop: threading.Event) -> list[threading.Thread]:
     from opsdash import agents
 
     agents.interrupted()
+    from opsdash import autorun
+
+    autorun.interrupted()
     for m in store.rows("SELECT id, status FROM meetings WHERE status IN ('transcribing','processing')"):
         records.update_meeting(m["id"], status="new" if m["status"] == "transcribing" else "transcribed")
         if m["status"] == "processing":
             submit("process-meeting", "heavy", {"meeting_id": m["id"]})
     threads = []
-    for kind in ("light", "heavy", "transcribe", "interactive", "chat"):
+    for kind in ("light", "heavy", "transcribe", "interactive", "chat", "agent"):  # agent — «Автозапуск агента»
         t = threading.Thread(target=_worker, args=(kind, stop), daemon=True, name=f"worker-{kind}")
         t.start()
         threads.append(t)

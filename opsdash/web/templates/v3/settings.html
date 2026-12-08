@@ -154,6 +154,40 @@
   <div class="sy-save"><button class="btn primary">Сохранить</button></div>
 </form>
 
+{#- «Автозапуск агента» (opsdash.autorun): модуль по желанию, по умолчанию выключен #}
+{% set ar = autorun_status(settings) %}
+{% set ar_q = ar.queue | length %}
+<form method="post" action="/settings/autorun" class="sy-form" id="autorun">
+  <section class="sy-sec" aria-label="Автозапуск агента">
+    {{ gh('Автозапуск агента', (('включён · сегодня ' ~ ar.today ~ ' из ' ~ ar.per_day) if ar.enabled else 'выключен') ~ (' · агент работает' if ar.running else '') ~ (' · в очереди ' ~ ar_q if ar_q else '') ~ (' · на проверке ' ~ (ar.review | length) if ar.review else '')) }}
+    <div class="sy-card">
+      {% call row('Агент делает задачи сам', 'Задачи с пометкой «можно поручить агенту»: PULSE соберёт бриф и запустит Claude Code в папке проекта. Агент читает эту папку и пишет только в её подпапку «_PULSE агент», без команд терминала и без записи в Kaiten, мессенджеры, почту и git. Результат придёт вам на проверку: «Принять» закроет задачу, «Доработать» откроет ту же сессию в приложении Claude') %}<div class="sy-ct end">{{ sw('enabled', ar.enabled, 'Агент делает задачи сам', '1') }}</div>{% endcall %}
+      {% call row('Запусков в день', 'Агент работает по одному, остальные ждут в очереди. Задачи, которые вы отдали кнопкой «Пусть сделает сам», лимит не считает', 'ar-day') %}<div class="sy-ct"><input class="n" type="number" id="ar-day" name="per_day" value="{{ ar.settings.per_day }}" min="1" max="20"></div>{% endcall %}
+      {% call row('Тайм-аут', 'Не уложился — PULSE остановит агента, а то, что он успел сохранить, придёт на проверку', 'ar-timeout') %}<div class="sy-ct"><input class="n" type="number" id="ar-timeout" name="timeout_minutes" value="{{ ar.settings.timeout_minutes }}" min="5" max="240"><span class="sy-u">мин</span></div>{% endcall %}
+      {% call row('Когда запускать', 'Сам PULSE запускает агента только в это время', 'ar-start') %}<div class="sy-ct"><span class="sy-u">с</span><input class="t" type="time" lang="ru" id="ar-start" name="start" value="{{ ar.settings.start | hhmm }}" aria-label="Запускать с"><span class="sy-u">до</span><input class="t" type="time" lang="ru" name="end" value="{{ ar.settings.end | hhmm }}" aria-label="Запускать до"></div>{% endcall %}
+      {% call row('Только в рабочие дни', 'Рабочие дни — из вкладки «Основное»') %}<div class="sy-ct end">{{ sw('workdays', ar.settings.workdays, 'Только в рабочие дни', '1') }}</div>{% endcall %}
+      {% call row('Модель', 'Пусто — та, что выбрана в Claude Code', 'ar-model') %}<div class="sy-ct"><select id="ar-model" name="model">
+        {% for v, t in [('', 'Как в Claude Code'), ('opus', 'Opus'), ('sonnet', 'Sonnet'), ('haiku', 'Haiku')] %}<option value="{{ v }}" {{ 'selected' if (ar.settings.model or '') == v }}>{{ t }}</option>{% endfor %}
+        {% if ar.settings.model and ar.settings.model not in ('opus', 'sonnet', 'haiku') %}<option value="{{ ar.settings.model }}" selected>{{ ar.settings.model }}</option>{% endif %}
+      </select></div>{% endcall %}
+    </div>
+  </section>
+  <section class="sy-sec" aria-label="Какие задачи агент делает сам">
+    {{ gh('Какие задачи агент делает сам', 'по опыту «сам» — где агенту хватало 1–2 ваших реплик; «спросить» — PULSE спросит «Запускать такие сам?», когда появится задача') }}
+    <div class="sy-card">
+      {% for k in ar.kinds.values() %}
+      <div class="sy-row">
+        <div class="sy-lb"><b>{{ k.title }}</b><span>{{ k.line }}{% if not k.set %} · {{ 'сам по опыту' if k.default == 'auto' else 'выбрано по опыту' }}{% endif %}</span></div>
+        <div class="sy-ct"><div class="sy-seg2 three" role="radiogroup" aria-label="{{ k.title }}">
+          {% for m, t in AUTORUN_MODES.items() %}<label><input type="radio" name="kind_{{ k.key }}" value="{{ m }}" {{ 'checked' if k.mode == m }}><span>{{ t }}</span></label>{% endfor %}
+        </div></div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  <div class="sy-save"><button class="btn primary">Сохранить</button></div>
+</form>
+
 {% elif tab == 'team' %}
 {#- ===== Совместная работа: напарник (opsdash.pair, docs/07-совместная-работа.md) ===== #}
 {% set t = team_settings() %}

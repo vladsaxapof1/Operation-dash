@@ -261,12 +261,17 @@ def _plural(n: int, one: str, few: str, many: str) -> str:
     return one if k % 10 == 1 else few if 2 <= k % 10 <= 4 else many
 
 
-def _blocked() -> dict[int, dict]:
+def _blocked(*, agents: bool = True) -> dict[int, dict]:
     """Задачи, которые сами чего-то ждут — мяч не у директора: связь «ждёт» (не готово), открытая подзадача (часть
-    работы передана: «моя часть готова — дальше Пётр») или последняя запись хода — «спросили, ждём ответа».
+    работы передана: «моя часть готова — дальше Пётр»), последняя запись хода — «спросили, ждём ответа», или задачу
+    делает агент («Автозапуск агента»: в очереди, работает, результат на проверке; agents=False — без них).
     id → {why: что ждёт, словами («ждёт «…»», «передано: Пётр», «ответа нет 2 дня»), who: у кого мяч (или None),
     what: подробность для подсказки, theirs: мяч у других (не ждёт другую задачу или часть самого директора)}."""
     blocked: dict[int, dict] = {}
+    if agents:
+        from opsdash import autorun
+
+        blocked.update(autorun.blocked())
     for r in store.rows(
             "SELECT l.task_id, l.event, w.direction, w.who, w.title, w.what FROM task_links l "
             "LEFT JOIN commitments w ON w.id=l.waits_for "

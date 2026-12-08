@@ -54,3 +54,8 @@ td .agent-chip { margin-left: 6px; font-size: 13px; }
 /* этап 3: Claude отметил при разборе, что работу можно поручить агенту */
 .agent-block.hint { border-style: dashed; border-color: var(--accent); }
 .agent-block.hint .agent-ico, .agent-chip.hint { color: var(--accent); }
+/* «Автозапуск агента»: не получилось или остановили */
+.agent-block.bad { border-color: var(--bad); }
+.agent-block.bad .agent-ico, .agent-chip.bad { color: var(--bad-text); }
+.agent-block .ar-note { color: var(--warn-text); }
+.agent-block-a form { margin: 0; }

@@ -1134,5 +1134,7 @@ def examples(limit: int = 3, text: str = "", exclude: int | None = None) -> list
 def task_of_sessions() -> dict[str, dict]:
     """Сессия агента → её задача: пометка «по задаче «…»» в «Офисе»."""
     rows = store.rows("SELECT a.session_id, c.* FROM task_agents a JOIN commitments c ON c.id = a.commitment_id "
+                      "WHERE a.session_id IS NOT NULL UNION ALL "  # и сессии «Автозапуска агента» (opsdash.autorun)
+                      "SELECT a.session_id, c.* FROM agent_autoruns a JOIN commitments c ON c.id = a.commitment_id "
                       "WHERE a.session_id IS NOT NULL")
     return {r["session_id"]: {"id": r["id"], "headline": records.headline(r)} for r in rows}

@@ -1966,6 +1966,58 @@ def _session_line(s: dict) -> str:
     return line
 
 
+def cmd_autorun(a) -> None:
+    """«Автозапуск агента» (opsdash.autorun): очередь, на проверке, виды задач; отдать задачу агенту, принять,
+    отправить дорабатывать, остановить."""
+    from opsdash import autorun, records
+
+    def _or_fail(fn):
+        try:
+            return fn()
+        except (ValueError, OSError) as e:
+            fail(str(e))
+
+    if a.action == "status":
+        st = autorun.status()
+        o = st["settings"]
+        if a.json:
+            return out(json.dumps({k: v for k, v in st.items() if k != "settings"} | {"settings": o}, ensure_ascii=False,
+                                  default=str, indent=1))
+        out(f"Автозапуск: {'включён' if st['enabled'] else 'выключен'} · сегодня {st['today']} из {st['per_day']} · "
+            f"окно {o['start']}–{o['end']}{' в рабочие дни' if o['workdays'] else ''}"
+            f"{' (сейчас)' if st['in_window'] else ' (сейчас вне окна)'} · тайм-аут {o['timeout_minutes']} мин")
+        if st["running"]:
+            c = records.get_commitment(st["running"]["commitment_id"]) or {}
+            out(f"Работает [{st['running']['id']}]: «{records.headline(c)}» — {st['running']['folder']}")
+        for r in st["queue"]:
+            c = records.get_commitment(r["commitment_id"]) or {}
+            out(f"В очереди [{r['id']}] ({autorun.STATUS_TITLES[r['status']]}): «{records.headline(c)}» — {r['folder']}")
+        for r in st["review"]:
+            out(f"На проверке [{r['id']}]: «{r['headline']}» — {r['said'] or 'результат в папке'} · {r['out_dir']}")
+        out("Виды задач:")
+        for k in st["kinds"].values():
+            out(f"  {k['title']}: {autorun.MODES[k['mode']].lower()}{'' if k['set'] else ' (по опыту)'} — {k['line']}")
+        cands = [x for x in autorun.candidates() if x["folder"]]
+        if cands:
+            out("Ждут агента:")
+            for x in cands[:10]:
+                out(f"  [{x['c']['id']}] «{records.headline(x['c'])}» — {autorun.KIND_TITLES[x['kind']].lower()}, "
+                    f"{x['folder']} ({x['why']})")
+    elif a.action == "start":
+        rid = _or_fail(lambda: autorun.start(a.task, a.folder or ""))
+        out(f"Задача у агента [{rid}]: PULSE соберёт бриф и запустит его — ./ops autorun status")
+    elif a.action == "accept":
+        _or_fail(lambda: autorun.accept(a.id))
+        out("Работа агента принята, задача закрыта")
+    elif a.action == "refine":
+        url = _or_fail(lambda: autorun.refine(a.id, open_app=not a.no_open))
+        out(f"Сессия агента: {url}" + ("" if a.no_open else " — открыта в приложении Claude"))
+    elif a.action == "stop":
+        out(_or_fail(lambda: autorun.stop(a.id)))
+    elif a.action == "tick":
+        out(autorun.tick())
+
+
 def cmd_agents(a) -> None:
     from opsdash import agents
 
@@ -2365,6 +2417,14 @@ def cmd_notify(a) -> None:
     if a.kind == "urgent" and not prefs.get("urgent_immediately", True):
         return out("Не отправлено: срочные уведомления выключены — попадёт в дайджест")
     text = a.text.replace("\\n", "\n")  # «\n» из командной строки — перенос строки
+    buttons = []
+    if a.kind == "digest":  # утром — что агент сделал сам, с кнопками «Принять» / «Доработать» (opsdash.autorun)
+        from opsdash import autorun, digests
+
+        if digests.daily_kind() == "morning":
+            block, buttons = autorun.digest_block()
+            if block:
+                text = f"{text.rstrip()}\n\n{block}"
     if a.kind in ("digest", "weekly", "groups"):  # дайджесты — ещё и в раздел «Дайджесты»
         from opsdash import digests
 
@@ -2372,7 +2432,8 @@ def cmd_notify(a) -> None:
         if a.kind == "groups" and not prefs.get("groups_digest"):
             return out("Сохранено в разделе «Дайджесты» (в Telegram сводка групп не отправляется — так в настройках)")
     sandbox = bool(os.environ.get("OPSDASH_SANDBOX"))  # ChatGPT в песочнице без сети (opsdash.codex)
-    oid = bot.notify(text, batch=a.batch, urgent=a.urgent or a.kind == "urgent", send_now=not sandbox)
+    oid = bot.notify(text, batch=a.batch, urgent=a.urgent or a.kind == "urgent", send_now=not sandbox,
+                     buttons=buttons or None)
     row = store.row("SELECT sent_at, error FROM outbox WHERE id=?", (oid,))
     if row and row["sent_at"]:
         out("Отправлено в Telegram")
@@ -2964,6 +3025,23 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("id", type=int, help="номер поручения")
     x.add_argument("--file", required=True)
     s.set_defaults(fn=cmd_agents)
+
+    s = sub.add_parser("autorun", help="автозапуск агента: очередь, на проверке, виды задач")
+    ms = s.add_subparsers(dest="action", required=True)
+    x = ms.add_parser("status", help="включён ли, очередь, что на проверке, виды задач, какие задачи ждут агента")
+    x.add_argument("--json", action="store_true")
+    x = ms.add_parser("start", help="отдать задачу агенту сейчас (по просьбе директора)")
+    x.add_argument("task", type=int, help="id задачи")
+    x.add_argument("--folder", help="папка проекта из Настройки → Офис (иначе PULSE выберет сам)")
+    x = ms.add_parser("accept", help="принять результат: задача закроется")
+    x.add_argument("id", type=int, help="номер запуска из ./ops autorun status")
+    x = ms.add_parser("refine", help="доработать: открыть сессию агента в приложении Claude")
+    x.add_argument("id", type=int)
+    x.add_argument("--no-open", action="store_true", help="только ссылка, приложение не открывать")
+    x = ms.add_parser("stop", help="остановить агента или убрать задачу из очереди")
+    x.add_argument("id", type=int)
+    ms.add_parser("tick", help="один проход очереди (обычно делает PULSE сам)")
+    s.set_defaults(fn=cmd_autorun)
 
     s = sub.add_parser("attention", help="где ждут ответа директора")
     ms = s.add_subparsers(dest="action", required=True)

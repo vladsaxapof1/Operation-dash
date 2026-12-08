@@ -10,13 +10,15 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from opsdash import agents, brain, config, records
+from opsdash import agents, autorun, brain, config, records
 
 
 def register(app: FastAPI, render, templates, back) -> None:
     # «можно поручить агенту», поручение задачи и его сессия — в окне задачи и на карточке (_macros.html,
     # _agent_block.html), куда поручать — в Настройки → Офис
-    templates().env.globals.update(agent_hint=agents.agentish, agent_of=agents.of, agent_folders=agents.folders)
+    templates().env.globals.update(agent_hint=agents.agentish, agent_of=agents.of, agent_folders=agents.folders,
+                                   autorun_of=autorun.current, autorun_on=autorun.enabled,
+                                   autorun_status=autorun.status, AUTORUN_MODES=autorun.MODES)
 
     def context(cid: int) -> dict | None:
         c = records.get_commitment(cid)
@@ -112,3 +114,37 @@ def register(app: FastAPI, render, templates, back) -> None:
     @app.get("/api/agents/{bid}/live")
     def agent_live(bid: int):
         return agents.live(bid)
+
+    # --- «Автозапуск агента» (opsdash.autorun): кнопки в окне задачи ---
+
+    @app.post("/autorun/start")
+    def autorun_start(request: Request, task: int = Form(...), folder: str = Form("")):
+        try:
+            autorun.start(task, folder.strip())
+        except ValueError as e:
+            return back(request, err=f"Агенту не отдано: {e}")
+        return back(request, "Задача у агента: PULSE соберёт бриф и запустит его, результат придёт на проверку")
+
+    @app.post("/autorun/{rid}/accept")
+    def autorun_accept(request: Request, rid: int):
+        try:
+            autorun.accept(rid)
+        except ValueError as e:
+            return back(request, err=str(e))
+        return back(request, "Работа агента принята, задача закрыта")
+
+    @app.post("/autorun/{rid}/refine")
+    def autorun_refine(request: Request, rid: int):
+        try:
+            autorun.refine(rid)
+        except (ValueError, OSError) as e:
+            return back(request, err=f"Не открылось: {e}")
+        return back(request, "Сессия агента открыта в приложении Claude: напишите, что поправить")
+
+    @app.post("/autorun/{rid}/stop")
+    def autorun_stop(request: Request, rid: int):
+        try:
+            said = autorun.stop(rid)
+        except ValueError as e:
+            return back(request, err=str(e))
+        return back(request, "Агента останавливаю" if said == "останавливаю" else "Агент остановлен")

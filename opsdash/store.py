@@ -492,6 +492,27 @@ CREATE TABLE IF NOT EXISTS task_agents (      -- «Поручить агенту
 );
 CREATE INDEX IF NOT EXISTS ix_task_agents_task ON task_agents(commitment_id);
 
+CREATE TABLE IF NOT EXISTS agent_autoruns (   -- «Автозапуск агента» (opsdash.autorun): задача → бриф → claude -p
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    commitment_id INTEGER NOT NULL,
+    brief_id INTEGER,                -- task_agents.id: бриф, по которому работает агент
+    kind TEXT,                       -- вид задачи (autorun.KINDS)
+    folder TEXT,                     -- папка проекта: агент читает в ней
+    out_dir TEXT,                    -- подпапка результата: агент пишет только туда
+    status TEXT DEFAULT 'brief',     -- brief | queued | running | review | accepted | declined | refine | failed | stopped
+    manual INTEGER DEFAULT 0,        -- поставили в очередь вручную (./ops autorun start), а не по доверию
+    session_id TEXT,                 -- сессия Claude Code (agent_sessions.id)
+    pid INTEGER,
+    attempts INTEGER DEFAULT 0,
+    summary TEXT,                    -- что агент сказал напоследок
+    files TEXT DEFAULT '[]',         -- что появилось в подпапке результата (полные пути)
+    steps TEXT DEFAULT '[]',         -- что агент делал по ходу
+    error TEXT,
+    proposal_id INTEGER,             -- «Принять» (proposals, kind agent.accept)
+    created TEXT, started TEXT, finished TEXT, decided TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_agent_autoruns_task ON agent_autoruns(commitment_id);
+
 CREATE TABLE IF NOT EXISTS notices (          -- уведомления в углу экрана: что PULSE сделал (opsdash.notices)
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT,                       -- задание, после которого появилось: triage, process-meeting, …

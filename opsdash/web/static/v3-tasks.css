@@ -529,6 +529,13 @@ body.d3 .agent-block-b b { font-weight: 500; }
 body.d3 .agent-block .btn.sm { height: 30px; }
 body.d3 .agent-block.hint .btn, body.d3 .dlg-actions .agent-hint { border-color: var(--acc-line-2); background: transparent; color: var(--accent); }
 body.d3 .agent-block.hint .btn:hover { background: var(--accent-soft); }
+/* «Автозапуск агента»: не получилось или остановили — нейтральная плашка, значок красным */
+body.d3 .agent-block.bad { background: var(--panel-2); border-color: var(--line-strong); }
+body.d3 .agent-block.bad .agent-ico { background: var(--bad-soft); color: var(--bad-text); }
+body.d3 .agent-block .ar-said { color: var(--text); margin-top: 2px; }
+body.d3 .agent-block .ar-note { color: var(--warn-text); }
+body.d3 .agent-block.autorun .agent-block-a { margin-top: 6px; }
+body.d3 .t3-agent-strip form { margin: 0; }
 
 /* кнопки внизу: «Готово» главная, остальные серые */
 body.d3 .dlg-task .dlg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -695,6 +702,7 @@ body.d3 .agent-chip { color: var(--cap); }
 body.d3 .agent-chip.working, body.d3 .agent-chip.hint { color: var(--accent); }
 body.d3 .agent-chip.waiting, body.d3 .agent-chip.blocked { color: var(--warn-text); }
 body.d3 .agent-chip.done { color: var(--ok-text); }
+body.d3 .agent-chip.bad { color: var(--bad-text); }
 
 @media (max-width: 900px) {
   body.d3 .t3-bar > .seg { margin-right: 0; flex: 1 0 100%; overflow-x: auto; }

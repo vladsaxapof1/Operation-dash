@@ -379,7 +379,8 @@ def handle_callback(bot: Bot, cq: dict, chat_id: str) -> None:
             bot.send(chat_id, f"{e(p['title'])}\n{e(proposals.result_text(p))}")
         _refresh_buttons(bot, cq)
         # «Нет» — почему? (MOD-3); можно не отвечать. «Доверить?» — не урок навыку: не спрашиваем
-        if p and parts[1] == "r" and p["status"] == "rejected" and p["kind"] != "autonomy.on":
+        if p and parts[1] == "r" and p["status"] == "rejected" and p["kind"] not in ("autonomy.on", "autorun.trust",
+                                                                                   "agent.accept"):
             from opsdash import skills
 
             bot.send(chat_id, "«Нет» — почему? Так PULSE поймёт, что предлагать не стоит.",
@@ -399,6 +400,22 @@ def handle_callback(bot: Bot, cq: dict, chat_id: str) -> None:
         if results:
             bot.send(chat_id, "\n".join(f"{e(p['title'])} — {e(proposals.result_text(p))}" for p in results))
         _refresh_buttons(bot, cq)
+    elif parts[0] == "ag" and len(parts) == 3 and parts[2].isdigit():
+        # «Агент сделал сам» в утреннем дайджесте (opsdash.autorun): «Принять» — закрыть задачу, «Доработать» — открыть
+        # сессию агента в приложении Claude на компьютере
+        from opsdash import autorun
+
+        try:
+            if parts[1] == "a":
+                autorun.accept(int(parts[2]))
+                said = "✅ Работа агента принята, задача закрыта"
+            else:
+                autorun.refine(int(parts[2]))
+                said = "✏️ Сессия агента открыта в приложении Claude на компьютере — продолжайте там"
+        except Exception as ex:  # noqa: BLE001 — кнопка в боте не должна ронять обработку обновлений
+            said = f"Не получилось: {ex}"
+        bot.answer_callback(cq["id"], said[:190])
+        bot.send(chat_id, e(said))
     elif data == "list:p":
         bot.answer_callback(cq["id"])
         send_approvals(bot, chat_id, one_by_one=True)

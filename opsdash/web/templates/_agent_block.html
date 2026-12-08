@@ -1,20 +1,67 @@
 {#- «Поручить агенту» (opsdash.agents): блок «Агент» в окне задачи и метка с роботом на карточке.
     agent_of(id) — поручение задачи и состояние его сессии (agents.marks): работает, ждёт вашего ответа, готово.
-    c.agent_hint — Claude при разборе встречи или переписки отметил, что работу можно поручить агенту #}
+    c.agent_hint — Claude при разборе встречи или переписки отметил, что работу можно поручить агенту.
+    autorun_of(id) — «Автозапуск агента» (opsdash.autorun): PULSE отдал задачу агенту сам — в очереди, работает,
+    результат на проверке или не получилось; пока он есть, он важнее поручения по кнопке #}
 {% import "_icons.html" as icons %}
 
 {% macro agent_chip(c) -%}
+{%- set ar = autorun_of(c.id) -%}
 {%- set ag = agent_of(c.id) -%}
-{%- if ag and ag.st -%}
+{%- if ar -%}
+<span class="agent-chip {{ ar.state or 'bad' }}" title="Агент делает задачу сам: {{ ar.title }}{{ ' — ' ~ ar.error if ar.error and not ar.state }}">{{ icons.icon('robot', 13) }}{{ {'brief': 'в очереди', 'queued': 'в очереди', 'running': 'работает', 'review': 'проверить'}.get(ar.status, 'не вышло') }}</span>
+{%- elif ag and ag.st -%}
 <span class="agent-chip {{ ag.st.state }}" title="Агент по задаче: {{ ag.st.title }}{{ ' — ' ~ ag.st.needs if ag.st.needs }}">{{ icons.icon('robot', 13) }}{{ ag.st.short }}</span>
 {%- elif c.agent_hint and c.status == 'open' and not ag -%}
 <span class="agent-chip hint" title="Можно поручить агенту: {{ c.agent_hint }}">{{ icons.icon('robot', 13) }}агенту?</span>
 {%- endif -%}
 {%- endmacro %}
 
+{% macro autorun_block(c, ar) %}
+<div class="agent-block autorun {{ ar.state or 'bad' }}" id="autorun-{{ ar.id }}">
+  <span class="agent-ico">{{ icons.icon('robot', 18) }}</span>
+  <div class="agent-block-b">
+    {% if ar.status == 'review' %}
+    <div><b>Агент сделал сам, проверьте</b> <span class="muted small">· {{ ar.finished | ago }}{% if ar.kind_title %} · {{ ar.kind_title | lower }}{% endif %}</span></div>
+    {% if ar.said %}<div class="ar-said">{{ ar.said }}</div>{% endif %}
+    {% if ar.error %}<div class="small ar-note">{{ ar.error }}</div>{% endif %}
+    {% elif ar.status == 'running' %}
+    <div><b>Агент работает</b> <span class="muted small">· начал {{ ar.started | ago }}</span></div>
+    <div class="small muted">{{ ar.steps[-1].t if ar.steps else 'Читает бриф и папку проекта' }}</div>
+    {% elif ar.status in ('brief', 'queued') %}
+    <div><b>Агент: {{ ar.title }}</b> <span class="muted small">· {{ 'по вашей просьбе' if ar.manual else 'PULSE отдал задачу сам' }}</span></div>
+    <div class="small muted">Папка «{{ ar.folder_name }}». Писать агент будет только в подпапку «_PULSE агент», без команд и записи наружу</div>
+    {% else %}
+    <div><b>{{ 'Агента остановили' if ar.status == 'stopped' else 'Агент не справился' }}</b>{% if ar.error and ar.status != 'stopped' %}: {{ ar.error }}{% endif %}</div>
+    {% endif %}
+    {% if ar.file_list %}
+    <ul class="agent-made">
+      {% for f in ar.file_list[:8] %}<li><span title="{{ f.path }}">{{ f.name }}</span>
+        <form class="inline" method="post" action="/office/open"><input type="hidden" name="path" value="{{ f.path }}"><button class="linkish">Открыть</button></form></li>{% endfor %}
+      {% if ar.file_list | length > 8 %}<li class="muted">и ещё {{ ar.file_list | length - 8 }}</li>{% endif %}
+    </ul>
+    {% endif %}
+    <div class="agent-block-a">
+      {% if ar.status == 'review' %}
+      <form class="inline" method="post" action="/autorun/{{ ar.id }}/accept" data-busy="Закрываю…"><button class="btn sm primary" title="Задача закроется: результат агента принят">Принять</button></form>
+      {% if ar.resume %}<form class="inline" method="post" action="/autorun/{{ ar.id }}/refine" data-busy="Открываю…"><button class="btn sm" title="Та же сессия откроется в приложении Claude: напишите агенту, что поправить">Доработать</button></form>{% endif %}
+      {% elif ar.status in ('brief', 'queued', 'running') %}
+      <form class="inline" method="post" action="/autorun/{{ ar.id }}/stop" data-confirm="Остановить агента по задаче «{{ c | headline }}»?"><button class="btn sm ghost">Остановить</button></form>
+      {% else %}
+      <form class="inline" method="post" action="/autorun/start" data-busy="Ставлю в очередь…"><input type="hidden" name="task" value="{{ c.id }}"><input type="hidden" name="folder" value="{{ ar.folder }}"><button class="btn sm">Запустить снова</button></form>
+      {% if ar.resume %}<form class="inline" method="post" action="/autorun/{{ ar.id }}/refine" data-busy="Открываю…"><button class="btn sm ghost">Открыть в Claude</button></form>{% endif %}
+      {% endif %}
+      {% if ar.out_dir and ar.status not in ('brief', 'queued') %}<form class="inline" method="post" action="/office/open"><input type="hidden" name="path" value="{{ ar.out_dir }}"><button class="btn sm ghost" title="{{ ar.out_dir }}">Папка результата</button></form>{% endif %}
+    </div>
+  </div>
+</div>
+{% endmacro %}
+
 {% macro agent_block(c) %}
+{%- set ar = autorun_of(c.id) -%}
 {%- set ag = agent_of(c.id) -%}
-{%- if ag %}{% set b = ag.brief %}{% set st = ag.st %}
+{%- if ar %}{{ autorun_block(c, ar) }}
+{%- elif ag %}{% set b = ag.brief %}{% set st = ag.st %}
 <div class="agent-block{{ ' ' ~ st.state if st }}">
   <span class="agent-ico">{{ icons.icon('robot', 18) }}</span>
   <div class="agent-block-b">
@@ -44,8 +91,16 @@
   <span class="agent-ico">{{ icons.icon('robot', 18) }}</span>
   <div class="agent-block-b">
     <div><b>Можно поручить агенту:</b> {{ c.agent_hint }}</div>
-    <div class="agent-block-a"><a class="btn sm" href="/agents?task={{ c.id }}" data-agent-open="{{ c.id }}">Собрать промт</a></div>
+    <div class="agent-block-a"><a class="btn sm" href="/agents?task={{ c.id }}" data-agent-open="{{ c.id }}">Собрать промт</a>
+      {{ autorun_start(c) }}</div>
   </div>
 </div>
 {%- endif %}
 {% endmacro %}
+
+{#- «Пусть сделает сам»: включён «Автозапуск агента» — отдать задачу агенту сейчас, без вида и без лимита на день #}
+{% macro autorun_start(c, cls='btn sm ghost') -%}
+{%- if autorun_on() and c.status == 'open' and c.direction == 'mine' -%}
+<form class="inline" method="post" action="/autorun/start" data-busy="Ставлю в очередь…"><input type="hidden" name="task" value="{{ c.id }}"><button class="{{ cls }}" title="PULSE соберёт бриф и запустит Claude Code в папке проекта: писать агент будет только в подпапку результата, без команд и записи наружу. Результат придёт вам на проверку">Пусть сделает сам</button></form>
+{%- endif -%}
+{%- endmacro %}

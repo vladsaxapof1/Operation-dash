@@ -60,6 +60,9 @@ DESKS = [
      "jobs": ["ask", "voice"], "run": [], "link": None},
     {"key": "chat", "title": "Собеседник", "what": "Отвечает в разделе «Спросить PULSE», собирает промты для агентов",
      "jobs": ["chat", "agent-brief"], "run": [], "link": ("/ask", "Спросить PULSE")},
+    {"key": "autorun", "title": "Исполнитель",
+     "what": "Делает задачи «можно поручить агенту» сам: Claude Code в папке проекта, результат — вам на проверку",
+     "jobs": ["autorun-run"], "run": [], "link": ("/settings?tab=office#autorun", "Автозапуск")},
 ]
 TRACKED = {job for desk in DESKS for job in desk["jobs"]}  # сбор не пишем: он раз в 15 минут, хватит таблицы jobs
 # рабочее место «Курьер»: сборщики без Claude — (задание, раздел настроек, название)
@@ -148,10 +151,14 @@ def pulse(settings: dict | None = None) -> list[dict]:
     queued = {key.split("|")[0] for key in jobs.queued()}
     details = {r["name"]: r["detail"] for r in notices.running()}
     out = []
+    from opsdash import autorun
+
     for desk in DESKS:
         names = desk["jobs"]
         runs = [_run(r) for r in store.rows(f"SELECT * FROM agent_runs WHERE job IN ({','.join('?' * len(names))}) "
                                             "ORDER BY id DESC LIMIT 12", names)]
+        if desk["key"] == "autorun" and not runs and not autorun.enabled(settings):
+            continue  # модуль по желанию: пока выключен и ни разу не работал — места нет
         busy = [n for n in names if (state.get(n) or {}).get("running")]
         current = next((r for r in runs if r["status"] == "running" and r["job"] in busy), None)
         if busy and not current:  # запущено до появления офиса — шагов нет, но видно, что работает
@@ -189,6 +196,13 @@ def _run(r: dict) -> dict:
         what += f" «{m['title']}»" if m and m["title"] else ""
     elif args.get("when"):
         what = f"{args['when'].capitalize()} дайджест"
+    elif args.get("run_id"):
+        t = store.row("SELECT c.title, c.what FROM agent_autoruns a JOIN commitments c ON c.id = a.commitment_id "
+                      "WHERE a.id=?", (args["run_id"],))
+        if t:
+            from opsdash import records
+
+            what = f"Агент: «{records.headline(t)}»"
     started, finished = store.parse_ts(r["started"]), store.parse_ts(r["finished"])
     return {**r, "args": args, "what": what, "steps": store.loads(r["steps"], []),
             "duration": _duration((finished - started).total_seconds()) if started and finished else ""}
@@ -211,6 +225,11 @@ def _off(key: str, settings: dict) -> str:
         return "Брифы выключены"
     if key == "kb" and not config.section_on("kb", settings):
         return "В архиве вместе с разделом «База знаний»"
+    if key == "autorun":
+        from opsdash import autorun
+
+        if not autorun.enabled(settings):
+            return "Автозапуск выключен — Настройки → Офис"
     if key == "triage" and not any(settings[s].get("enabled") for s in ("telegram", "ymessenger", "pachca", "slack", "mail", "gmail", "imap")):
         return "Не подключены ни мессенджеры, ни почта"
     return ""
@@ -253,6 +272,17 @@ def _next(key: str, settings: dict) -> str:
         return "когда напишете боту"
     if key == "chat":
         return "когда спросите"
+    if key == "autorun":
+        from opsdash import autorun
+
+        o = autorun._settings(settings)
+        queue = store.scalar("SELECT COUNT(*) FROM agent_autoruns WHERE status IN ('brief', 'queued')") or 0
+        left = max(0, int(o.get("per_day") or 0) - autorun.started_today(settings))
+        if not autorun.in_window(settings):
+            return f"с {o.get('start')} в рабочие дни" + (f" — в очереди {queue}" if queue else "")
+        if not left:
+            return "сегодня лимит запусков выбран — завтра"
+        return f"в очереди {queue}, сегодня ещё {left}" if queue else f"когда появятся задачи для агента, сегодня ещё {left}"
     return ""
 
 

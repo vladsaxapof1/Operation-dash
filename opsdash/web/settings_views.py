@@ -1047,6 +1047,44 @@ def register(app: FastAPI, render, back) -> None:
             return back(request, err="Сохранено, но этих папок нет: " + "; ".join(missing))
         return back(request, "Сохранено")
 
+    @app.post("/settings/autorun")
+    async def autorun_save(request: Request):
+        """«Автозапуск агента» (opsdash.autorun): выключатель, лимиты, окно времени, модель, режим каждого вида задач."""
+        from opsdash import autorun
+
+        form = await request.form()
+
+        def num(name: str, lo: int, hi: int, default: int) -> int:
+            try:
+                return max(lo, min(hi, int(form.get(name) or default)))
+            except ValueError:
+                return default
+
+        was = autorun.enabled()
+        on = bool(form.get("enabled"))
+        model = str(form.get("model") or "").strip()
+        config.update_settings("autorun", {
+            "enabled": on, "per_day": num("per_day", 1, 20, 3), "timeout_minutes": num("timeout_minutes", 5, 240, 30),
+            "start": config.hhmm(str(form.get("start") or ""), "09:00"), "end": config.hhmm(str(form.get("end") or ""), "20:00"),
+            "workdays": bool(form.get("workdays")), "model": model if re.fullmatch(r"[\w.\-\[\]]{0,60}", model) else ""})
+        if on != was:
+            store.set_state("autorun_switched", config.now().date().isoformat())
+        # режим вида пишем, только если он не совпадает с тем, что PULSE выбрал бы по опыту, или уже был выбран вами:
+        # иначе «Сохранить» заморозил бы все виды, и опыт агента больше ничего бы не менял
+        trust = autorun.trust()
+        chosen = dict(autorun._settings().get("kinds") or {})
+        for key, info in trust.items():
+            v = form.get(f"kind_{key}")
+            if v not in autorun.MODES:
+                continue
+            if v == info["default"] and key not in chosen:
+                continue
+            chosen[key] = v
+        autorun.set_kinds(chosen)
+        return back(request, "Сохранено" + (": автозапуск включён" if on and not was else
+                                            ": автозапуск выключен" if was and not on else ""),
+                    to="/settings?tab=office#autorun")
+
     # --- автономия ---
 
     @app.post("/settings/autonomy")

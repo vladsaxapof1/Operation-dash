@@ -4,7 +4,7 @@
 {% import "classic/_macros.html" as c %}
 {% import "_icons.html" as icons %}
 {% import "_day.html" as dayui %}
-{% from "_agent_block.html" import agent_block, agent_chip %}
+{% from "_agent_block.html" import agent_block, agent_chip, autorun_start %}
 
 {% macro proposal() %}{{ c.proposal(*varargs, **kwargs) }}{% endmacro %}
 {% macro question_task_dialog() %}{{ c.question_task_dialog(*varargs, **kwargs) }}{% endmacro %}
@@ -283,7 +283,7 @@
 {% set title = c | headline %}
 {% set state = 'done' if c.status == 'done' else ('cancelled' if c.status != 'open' else ('work' if c.in_work else ('wait' if c.blocked else 'new'))) %}
 {% set is_open = c.status == 'open' %}
-{% set ag = agent_of(c.id) %}
+{% set ag = agent_of(c.id) or autorun_of(c.id) %}
 {% set agent_strip = ag or (c.agent_hint and is_open) %}
 {% set mtitle = meetings.get(c.source_ref) if c.source_type == 'meeting' and c.source_ref else None %}
 <dialog class="dlg dlg-task t3-task" id="task-{{ c.id }}" aria-label="{{ title }}"{% if is_open and not c.seen_at %} data-new="{{ c.id }}"{% endif %}>
@@ -332,6 +332,7 @@
       <div class="agent-block hint t3-agent-strip">
         <span class="agent-ico">{{ icons.icon('robot', 18) }}</span>
         <div class="agent-block-b"><b>Можно поручить агенту</b> <span class="muted small">· {{ c.agent_hint }}</span></div>
+        {{ autorun_start(c, 'btn agent-hint ghost') }}
         <a class="btn agent-hint" href="/agents?task={{ c.id }}" data-agent-open="{{ c.id }}" title="PULSE соберёт подробный промт для Claude Code или Codex: задача, источник, файлы и как похожее уже делали">Поручить агенту</a>
       </div>
       {% endif %}

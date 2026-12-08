@@ -37,6 +37,7 @@
 | База знаний: решения, уроки, удачи | база (копия — `data/knowledge/Антология.md`) | `./ops kb search "<тема>"`, `./ops kb list --kind decision\|lesson\|win`, `./ops kb add …` |
 | Документы директора (презентации, Excel, Word, PDF, заметки) | индекс папок `knowledge.folders` | `./ops docs search "<слова>"`, `./ops docs show "<файл>" [--part "слайд 3"]`, `./ops docs recent` |
 | Прошлые сессии Claude Code в папках «Офиса»: промты, файлы, итог | база (индекс журналов) | `./ops agents similar "<слова>"`, `./ops agents show <id>` |
+| Автозапуск агента: задачи, которые агент делает сам, очередь, что на проверке, какие виды задач доверены | база | `./ops autorun status` |
 | Навыки и «Ваши правила» директора к ним; сколько предложений навыка директор принимает (по неделям, моделям, версиям навыка) | база | `./ops skills list`, `./ops skills rules <навык>`, `./ops skills stats [--skill <навык>]` |
 | Отклонённые предложения с причинами «Нет» | база | `./ops proposals rejected --days 14` |
 | Как пишет директор: карточка стиля, прошлые ответы человеку или в похожей ситуации, доля черновиков без правок | база (копия — `data/knowledge/Стиль.md`) | `./ops style card [--person "<имя>"]`, `./ops style examples --person "<имя>" --text "<суть>"`, `./ops style drafts` |
